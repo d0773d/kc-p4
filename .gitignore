@@ -1,0 +1,17 @@
+# ESP-IDF build output
+build/
+
+# Dependencies
+dependencies.lock
+managed_components/
+
+# ESP-IDF configuration
+sdkconfig
+sdkconfig.old
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~

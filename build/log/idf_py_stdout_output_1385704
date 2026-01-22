@@ -1,0 +1,459 @@
+Command: C:\Espressif\python_env\idf5.5_py3.11_env\Scripts\python.exe C:\Espressif\frameworks\esp-idf-v5.5.1-2\tools/idf_monitor.py -p COM6 -b 115200 --toolchain-prefix riscv32-esp-elf- --target esp32p4 --revision 1 --decode-panic backtrace C:\Code\kc-p4\build\esp32_p4_wifi.elf C:\Code\kc-p4\build\bootloader\bootloader.elf --force-color -m 'C:\Espressif\python_env\idf5.5_py3.11_env\Scripts\python.exe' 'C:\Espressif\frameworks\esp-idf-v5.5.1-2\tools\idf.py' '-p' 'COM6'
+ESP-ROM:esp32p4-eco2-20240710
+BESP-ROM:esp32p4-eco2-20240710
+Build:Jul 10 2024
+rst:0x1 (POWERON),boot:0x31f (SPI_FAST_FLASH_BOOT)
+SPI mode:DIO, clock div:1
+load:0x4ff33ce0,len:0x17a4
+load:0x4ff29ed0,len:0xfc0
+load:0x4ff2cbd0,len:0x345c
+entry 0x4ff29eda
+[0;32mI (25) boot: ESP-IDF v5.5.1 2nd stage bootloader[0m
+[0;32mI (26) boot: compile time Jan 22 2026 07:44:30[0m
+[0;32mI (26) boot: Multicore bootloader[0m
+[0;32mI (27) boot: chip revision: v1.3[0m
+[0;32mI (29) boot: efuse block revision: v0.3[0m
+[0;32mI (32) qio_mode: Enabling default flash chip QIO[0m
+[0;32mI (37) boot.esp32p4: SPI Speed      : 80MHz[0m
+[0;32mI (40) boot.esp32p4: SPI Mode       : QIO[0m
+[0;32mI (44) boot.esp32p4: SPI Flash Size : 16MB[0m
+[0;32mI (48) boot: Enabling RNG early entropy source...[0m
+[0;32mI (53) boot: Partition Table:[0m
+[0;32mI (55) boot: ## Label            Usage          Type ST Offset   Length[0m
+[0;32mI (61) boot:  0 nvs              WiFi data        01 02 00009000 00006000[0m
+[0;32mI (68) boot:  1 phy_init         RF data          01 01 0000f000 00001000[0m
+[0;32mI (74) boot:  2 factory          factory app      00 00 00010000 00300000[0m
+[0;32mI (82) boot: End of partition table[0m
+[0;32mI (84) esp_image: segment 0: paddr=00010020 vaddr=40060020 size=2e0fch (188668) map[0m
+[0;32mI (122) esp_image: segment 1: paddr=0003e124 vaddr=30100000 size=00068h (   104) load[0m
+[0;32mI (124) esp_image: segment 2: paddr=0003e194 vaddr=4ff00000 size=01e84h (  7812) load[0m
+[0;32mI (128) esp_image: segment 3: paddr=00040020 vaddr=40000020 size=577dch (358364) map[0m
+[0;32mI (189) esp_image: segment 4: paddr=00097804 vaddr=4ff01e84 size=1378ch ( 79756) load[0m
+[0;32mI (205) esp_image: segment 5: paddr=000aaf98 vaddr=4ff15680 size=02f68h ( 12136) load[0m
+[0;32mI (213) boot: Loaded app from partition at offset 0x10000[0m
+[0;32mI (214) boot: Disabling RNG early entropy source...[0m
+[0;32mI (226) hex_psram: vendor id    : 0x0d (AP)[0m
+[0;32mI (226) hex_psram: Latency      : 0x01 (Fixed)[0m
+[0;32mI (226) hex_psram: DriveStr.    : 0x00 (25 Ohm)[0m
+[0;32mI (227) hex_psram: dev id       : 0x03 (generation 4)[0m
+[0;32mI (232) hex_psram: density      : 0x07 (256 Mbit)[0m
+[0;32mI (236) hex_psram: good-die     : 0x06 (Pass)[0m
+[0;32mI (240) hex_psram: SRF          : 0x02 (Slow Refresh)[0m
+[0;32mI (245) hex_psram: BurstType    : 0x00 ( Wrap)[0m
+[0;32mI (249) hex_psram: BurstLen     : 0x03 (2048 Byte)[0m
+[0;32mI (254) hex_psram: BitMode      : 0x01 (X16 Mode)[0m
+[0;32mI (258) hex_psram: Readlatency  : 0x04 (14 cycles@Fixed)[0m
+[0;32mI (263) hex_psram: DriveStrength: 0x00 (1/1)[0m
+[0;32mI (267) MSPI DQS: tuning success, best phase id is 0[0m
+[0;32mI (439) MSPI DQS: tuning success, best delayline id is 18[0m
+[0;32mI (439) esp_psram: Found 32MB PSRAM device[0m
+[0;32mI (440) esp_psram: Speed: 200MHz[0m
+[0;32mI (440) hex_psram: psram CS IO is dedicated[0m
+[0;32mI (444) cpu_start: Multicore app[0m
+[0;32mI (1352) esp_psram: SPI SRAM memory test OK[0m
+[0;32mI (1362) cpu_start: Pro cpu start user code[0m
+[0;32mI (1362) cpu_start: cpu freq: 360000000 Hz[0m
+[0;32mI (1362) app_init: Application information:[0m
+[0;32mI (1363) app_init: Project name:     esp32_p4_wifi[0m
+[0;32mI (1367) app_init: App version:      1[0m
+[0;32mI (1371) app_init: Compile time:     Jan 22 2026 07:41:46[0m
+[0;32mI (1376) app_init: ELF file SHA256:  2190498a2...[0m
+[0;32mI (1380) app_init: ESP-IDF:          v5.5.1[0m
+[0;32mI (1384) efuse_init: Min chip rev:     v0.1[0m
+[0;32mI (1388) efuse_init: Max chip rev:     v1.99 [0m
+[0;32mI (1392) efuse_init: Chip rev:         v1.3[0m
+[0;32mI (1396) heap_init: Initializing. RAM available for dynamic allocation:[0m
+[0;32mI (1402) heap_init: At 4FF1AC40 len 00020380 (128 KiB): RAM[0m
+[0;32mI (1408) heap_init: At 4FF3AFC0 len 00004BF0 (18 KiB): RAM[0m
+[0;32mI (1413) heap_init: At 4FF40000 len 00060000 (384 KiB): RAM[0m
+[0;32mI (1418) heap_init: At 50108080 len 00007F80 (31 KiB): RTCRAM[0m
+[0;32mI (1424) heap_init: At 30100068 len 00001F98 (7 KiB): TCM[0m
+[0;32mI (1429) esp_psram: Adding pool of 32768K of PSRAM memory to heap allocator[0m
+[0;32mI (1436) spi_flash: detected chip: gd[0m
+[0;32mI (1439) spi_flash: flash io: qio[0m
+[0;32mI (1442) host_init: ESP Hosted : Host chip_ip[18][0m
+[0;32mI (1479) H_API: ESP-Hosted starting. Hosted_Tasks: prio:23, stack: 5120 RPC_task_stack: 5120[0m
+[0;32mI (1479) H_API: ** add_esp_wifi_remote_channels **[0m
+[0;32mI (1482) H_SDIO_DRV: sdio_data_to_rx_buf_task started[0m
+[0;32mI (1486) main_task: Started on CPU0[0m
+[0;32mI (1489) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations[0m
+[0;32mI (1497) main_task: Calling app_main()[0m
+[0;32mI (1505) wifi_example: ESP32-P4 WiFi Remote Example[0m
+[0;32mI (1505) wifi_example: Connecting to WiFi via ESP32-C6 (SDIO)...[0m
+[0;32mI (1512) transport: Attempt connection with slave: retry[0][0m
+[0;33mW (1516) H_SDIO_DRV: Reset slave using GPIO[20][0m
+[0;32mI (1520) os_wrapper_esp: GPIO [20] configured[0m
+[0;32mI (3044) sdio_wrapper: SDIO master: Slot 1, Data-Lines: 4-bit Freq(KHz)[40000 KHz][0m
+[0;32mI (3044) sdio_wrapper: GPIOs: CLK[53] CMD[54] D0[52] D1[51] D2[50] D3[49] Slave_Reset[20][0m
+[0;32mI (3048) sdio_wrapper: Queues: Tx[20] Rx[20] SDIO-Rx-Mode[1][0m
+[0;32mI (3087) sdio_wrapper: Function 0 Blocksize: 512[0m
+[0;32mI (3087) sdio_wrapper: Function 1 Blocksize: 512[0m
+[0;32mI (3187) H_SDIO_DRV: Card init success, TRANSPORT_RX_ACTIVE[0m
+[0;32mI (3187) transport: set_transport_state: 1[0m
+[0;32mI (3187) transport: Waiting for esp_hosted slave to be ready[0m
+[0;32mI (3282) H_SDIO_DRV: SDIO Host operating in STREAMING MODE[0m
+[0;32mI (3282) H_SDIO_DRV: Open data path at slave[0m
+[0;32mI (3282) H_SDIO_DRV: Starting SDIO process rx task[0m
+[0;32mI (3309) H_SDIO_DRV: Received ESP_PRIV_IF type message[0m
+[0;32mI (3310) transport: Received INIT event from ESP32 peripheral[0m
+[0;32mI (3310) transport: EVENT: 12[0m
+[0;32mI (3311) transport: Identified slave [esp32c6][0m
+[0;32mI (3316) transport: EVENT: 11[0m
+[0;32mI (3318) transport: capabilities: 0xd[0m
+[0;32mI (3322) transport: Features supported are:[0m
+[0;32mI (3326) transport: 	 * WLAN[0m
+[0;32mI (3328) transport: 	   - HCI over SDIO[0m
+[0;32mI (3332) transport: 	   - BLE only[0m
+[0;32mI (3335) transport: EVENT: 13[0m
+[0;32mI (3338) transport: ESP board type is : 13 [0m
+
+[0;32mI (3342) transport: Base transport is set-up, TRANSPORT_TX_ACTIVE[0m
+[0;32mI (3348) H_API: Transport active[0m
+[0;32mI (3350) transport: Slave chip Id[12][0m
+[0;32mI (3354) transport: raw_tp_dir[-], flow_ctrl: low[60] high[80][0m
+[0;32mI (3359) transport: transport_delayed_init[0m
+[0;32mI (3363) esp_cli: Remove any existing deep_sleep cmd in cli[0m
+[0;32mI (3369) esp_cli: Registering command: crash[0m
+[0;32mI (3373) esp_cli: Registering command: reboot[0m
+[0;32mI (3377) esp_cli: Registering command: mem-dump[0m
+[0;32mI (3381) esp_cli: Registering command: task-dump[0m
+[0;32mI (3385) esp_cli: Registering command: cpu-dump[0m
+[0;32mI (3389) esp_cli: Registering command: heap-trace[0m
+[0;32mI (3394) esp_cli: Registering command: sock-dump[0m
+[0;32mI (3398) esp_cli: Registering command: host-power-save[0m
+[0;32mI (3403) vhci_drv: Host BT Support: Enabled[0m
+[0;32mI (3407) vhci_drv: 	BT Transport Type: VHCI[0m
+[0;32mI (3411) H_SDIO_DRV: Received INIT event[0m
+[0;32mI (3415) H_SDIO_DRV: Event type: 0x22[0m
+[0;32mI (3418) H_SDIO_DRV: Write thread started[0m
+[0;32mI (3835) wifi_example: wifi_init_sta finished.[0m
+[0;32mI (3838) RPC_WRAP: ESP Event: wifi station started[0m
+[0;32mI (3849) RPC_WRAP: ESP Event: wifi station started[0m
+[0;32mI (3996) H_API: esp_wifi_remote_connect[0m
+[0;32mI (10440) RPC_WRAP: ESP Event: Station mode: Disconnected[0m
+[0;32mI (10440) H_API: esp_wifi_remote_connect[0m
+[0;32mI (10464) wifi_example: retry to connect to the AP[0m
+[0;32mI (10464) wifi_example: connect to the AP fail[0m
+[0;32mI (12870) RPC_WRAP: ESP Event: Station mode: Disconnected[0m
+[0;32mI (12870) H_API: esp_wifi_remote_connect[0m
+[0;32mI (12887) wifi_example: retry to connect to the AP[0m
+[0;32mI (12887) wifi_example: connect to the AP fail[0m
+[0;32mI (15844) RPC_WRAP: ESP Event: Station mode: Connected[0m
+[0;32mI (15844) esp_wifi_remote: esp_wifi_internal_reg_rxcb: sta: 0x4003fffc[0m
+[0;32mI (16870) esp_netif_handlers: sta ip: 192.168.0.176, mask: 255.255.255.0, gw: 192.168.0.1[0m
+[0;32mI (16870) wifi_example: got ip:192.168.0.176[0m
+[0;32mI (16870) wifi_example: connected to ap SSID:AP-5GHz password:Sfo5n$nEa7qFK[0m
+[0;32mI (16877) wifi_example: Running...[0m
+[0;32mI (26880) wifi_example: Running...[0m
+[0;32mI (36880) wifi_example: Running...[0m
+[0;32mI (46880) wifi_example: Running...[0m
+[0;32mI (56880) wifi_example: Running...[0m
+[0;32mI (66880) wifi_example: Running...[0m
+[0;32mI (76880) wifi_example: Running...[0m
+[0;32mI (86880) wifi_example: Running...[0m
+[0;32mI (96880) wifi_example: Running...[0m
+[0;32mI (106880) wifi_example: Running...[0m
+[0;32mI (116880) wifi_example: Running...[0m
+[0;32mI (126880) wifi_example: Running...[0m
+[0;32mI (136880) wifi_example: Running...[0m
+[0;32mI (146880) wifi_example: Running...[0m
+[0;32mI (156880) wifi_example: Running...[0m
+[0;32mI (166880) wifi_example: Running...[0m
+[0;32mI (176880) wifi_example: Running...[0m
+[0;32mI (186880) wifi_example: Running...[0m
+[0;32mI (196880) wifi_example: Running...[0m
+[0;32mI (206880) wifi_example: Running...[0m
+[0;32mI (216880) wifi_example: Running...[0m
+[0;32mI (226880) wifi_example: Running...[0m
+[0;32mI (236880) wifi_example: Running...[0m
+[0;32mI (246880) wifi_example: Running...[0m
+[0;32mI (256880) wifi_example: Running...[0m
+[0;32mI (266880) wifi_example: Running...[0m
+[0;32mI (276880) wifi_example: Running...[0m
+[0;32mI (286880) wifi_example: Running...[0m
+[0;32mI (296880) wifi_example: Running...[0m
+[0;32mI (306880) wifi_example: Running...[0m
+[0;32mI (316880) wifi_example: Running...[0m
+[0;32mI (326880) wifi_example: Running...[0m
+[0;32mI (336880) wifi_example: Running...[0m
+[0;32mI (346880) wifi_example: Running...[0m
+[0;32mI (356880) wifi_example: Running...[0m
+[0;32mI (366880) wifi_example: Running...[0m
+[0;32mI (376880) wifi_example: Running...[0m
+[0;32mI (386880) wifi_example: Running...[0m
+[0;32mI (396880) wifi_example: Running...[0m
+[0;32mI (406880) wifi_example: Running...[0m
+[0;32mI (416880) wifi_example: Running...[0m
+[0;32mI (426880) wifi_example: Running...[0m
+[0;32mI (436880) wifi_example: Running...[0m
+[0;32mI (446880) wifi_example: Running...[0m
+[0;32mI (456880) wifi_example: Running...[0m
+[0;32mI (466880) wifi_example: Running...[0m
+[0;32mI (476880) wifi_example: Running...[0m
+[0;32mI (486880) wifi_example: Running...[0m
+[0;32mI (496880) wifi_example: Running...[0m
+[0;32mI (506880) wifi_example: Running...[0m
+[0;32mI (516880) wifi_example: Running...[0m
+[0;32mI (526880) wifi_example: Running...[0m
+[0;32mI (536880) wifi_example: Running...[0m
+[0;32mI (546880) wifi_example: Running...[0m
+[0;32mI (556880) wifi_example: Running...[0m
+[0;32mI (566880) wifi_example: Running...[0m
+[0;32mI (576880) wifi_example: Running...[0m
+[0;32mI (586880) wifi_example: Running...[0m
+[0;32mI (596880) wifi_example: Running...[0m
+[0;32mI (606880) wifi_example: Running...[0m
+[0;32mI (616880) wifi_example: Running...[0m
+[0;32mI (626880) wifi_example: Running...[0m
+[0;32mI (636880) wifi_example: Running...[0m
+[0;32mI (646880) wifi_example: Running...[0m
+[0;32mI (656880) wifi_example: Running...[0m
+[0;32mI (666880) wifi_example: Running...[0m
+[0;32mI (676880) wifi_example: Running...[0m
+[0;32mI (686880) wifi_example: Running...[0m
+[0;32mI (696880) wifi_example: Running...[0m
+[0;32mI (706880) wifi_example: Running...[0m
+[0;32mI (716880) wifi_example: Running...[0m
+[0;32mI (726880) wifi_example: Running...[0m
+[0;32mI (736880) wifi_example: Running...[0m
+[0;32mI (746880) wifi_example: Running...[0m
+[0;32mI (756880) wifi_example: Running...[0m
+[0;32mI (766880) wifi_example: Running...[0m
+[0;32mI (776880) wifi_example: Running...[0m
+[0;32mI (786880) wifi_example: Running...[0m
+[0;32mI (796880) wifi_example: Running...[0m
+[0;32mI (806880) wifi_example: Running...[0m
+[0;32mI (816880) wifi_example: Running...[0m
+[0;32mI (826880) wifi_example: Running...[0m
+[0;32mI (836880) wifi_example: Running...[0m
+[0;32mI (846880) wifi_example: Running...[0m
+[0;32mI (856880) wifi_example: Running...[0m
+[0;32mI (866880) wifi_example: Running...[0m
+[0;32mI (876880) wifi_example: Running...[0m
+[0;32mI (886880) wifi_example: Running...[0m
+[0;32mI (896880) wifi_example: Running...[0m
+[0;32mI (906880) wifi_example: Running...[0m
+[0;32mI (916880) wifi_example: Running...[0m
+[0;32mI (926880) wifi_example: Running...[0m
+[0;32mI (936880) wifi_example: Running...[0m
+[0;32mI (946880) wifi_example: Running...[0m
+[0;32mI (956880) wifi_example: Running...[0m
+[0;32mI (966880) wifi_example: Running...[0m
+[0;32mI (976880) wifi_example: Running...[0m
+[0;32mI (986880) wifi_example: Running...[0m
+[0;32mI (996880) wifi_example: Running...[0m
+[0;32mI (1006880) wifi_example: Running...[0m
+[0;32mI (1016880) wifi_example: Running...[0m
+[0;32mI (1026880) wifi_example: Running...[0m
+[0;32mI (1036880) wifi_example: Running...[0m
+[0;32mI (1046880) wifi_example: Running...[0m
+[0;32mI (1056880) wifi_example: Running...[0m
+[0;32mI (1066880) wifi_example: Running...[0m
+[0;32mI (1076880) wifi_example: Running...[0m
+[0;32mI (1086880) wifi_example: Running...[0m
+[0;32mI (1096880) wifi_example: Running...[0m
+[0;32mI (1106880) wifi_example: Running...[0m
+[0;32mI (1116880) wifi_example: Running...[0m
+[0;32mI (1126880) wifi_example: Running...[0m
+[0;32mI (1136880) wifi_example: Running...[0m
+[0;32mI (1146880) wifi_example: Running...[0m
+[0;32mI (1156880) wifi_example: Running...[0m
+[0;32mI (1166880) wifi_example: Running...[0m
+[0;32mI (1176880) wifi_example: Running...[0m
+[0;32mI (1186880) wifi_example: Running...[0m
+[0;32mI (1196880) wifi_example: Running...[0m
+[0;32mI (1206880) wifi_example: Running...[0m
+[0;32mI (1216880) wifi_example: Running...[0m
+[0;32mI (1226880) wifi_example: Running...[0m
+[0;32mI (1236880) wifi_example: Running...[0m
+[0;32mI (1246880) wifi_example: Running...[0m
+[0;32mI (1256880) wifi_example: Running...[0m
+[0;32mI (1266880) wifi_example: Running...[0m
+[0;32mI (1276880) wifi_example: Running...[0m
+[0;32mI (1286880) wifi_example: Running...[0m
+[0;32mI (1296880) wifi_example: Running...[0m
+[0;32mI (1306880) wifi_example: Running...[0m
+[0;32mI (1316880) wifi_example: Running...[0m
+[0;32mI (1326880) wifi_example: Running...[0m
+[0;32mI (1336880) wifi_example: Running...[0m
+[0;32mI (1346880) wifi_example: Running...[0m
+[0;32mI (1356880) wifi_example: Running...[0m
+[0;32mI (1366880) wifi_example: Running...[0m
+[0;32mI (1376880) wifi_example: Running...[0m
+[0;32mI (1386880) wifi_example: Running...[0m
+[0;32mI (1396880) wifi_example: Running...[0m
+[0;32mI (1406880) wifi_example: Running...[0m
+[0;32mI (1416880) wifi_example: Running...[0m
+[0;32mI (1426880) wifi_example: Running...[0m
+[0;32mI (1436880) wifi_example: Running...[0m
+[0;32mI (1446880) wifi_example: Running...[0m
+[0;32mI (1456880) wifi_example: Running...[0m
+[0;32mI (1466880) wifi_example: Running...[0m
+[0;32mI (1476880) wifi_example: Running...[0m
+[0;32mI (1486880) wifi_example: Running...[0m
+[0;32mI (1496880) wifi_example: Running...[0m
+[0;32mI (1506880) wifi_example: Running...[0m
+[0;32mI (1516880) wifi_example: Running...[0m
+[0;32mI (1526880) wifi_example: Running...[0m
+[0;32mI (1536880) wifi_example: Running...[0m
+[0;32mI (1546880) wifi_example: Running...[0m
+[0;32mI (1556880) wifi_example: Running...[0m
+[0;32mI (1566880) wifi_example: Running...[0m
+[0;32mI (1576880) wifi_example: Running...[0m
+[0;32mI (1586880) wifi_example: Running...[0m
+[0;32mI (1596880) wifi_example: Running...[0m
+[0;32mI (1606880) wifi_example: Running...[0m
+[0;32mI (1616880) wifi_example: Running...[0m
+[0;32mI (1626880) wifi_example: Running...[0m
+[0;32mI (1636880) wifi_example: Running...[0m
+[0;32mI (1646880) wifi_example: Running...[0m
+[0;32mI (1656880) wifi_example: Running...[0m
+[0;32mI (1666880) wifi_example: Running...[0m
+[0;32mI (1676880) wifi_example: Running...[0m
+[0;32mI (1686880) wifi_example: Running...[0m
+[0;32mI (1696880) wifi_example: Running...[0m
+[0;32mI (1706880) wifi_example: Running...[0m
+[0;32mI (1716880) wifi_example: Running...[0m
+[0;32mI (1726880) wifi_example: Running...[0m
+[0;32mI (1736880) wifi_example: Running...[0m
+[0;32mI (1746880) wifi_example: Running...[0m
+[0;32mI (1756880) wifi_example: Running...[0m
+[0;32mI (1766880) wifi_example: Running...[0m
+[0;32mI (1776880) wifi_example: Running...[0m
+[0;32mI (1786880) wifi_example: Running...[0m
+[0;32mI (1796880) wifi_example: Running...[0m
+[0;32mI (1806880) wifi_example: Running...[0m
+[0;32mI (1816880) wifi_example: Running...[0m
+[0;32mI (1826880) wifi_example: Running...[0m
+[0;32mI (1836880) wifi_example: Running...[0m
+[0;32mI (1846880) wifi_example: Running...[0m
+[0;32mI (1856880) wifi_example: Running...[0m
+[0;32mI (1866880) wifi_example: Running...[0m
+[0;32mI (1876880) wifi_example: Running...[0m
+[0;32mI (1886880) wifi_example: Running...[0m
+[0;32mI (1896880) wifi_example: Running...[0m
+[0;32mI (1906880) wifi_example: Running...[0m
+[0;32mI (1916880) wifi_example: Running...[0m
+[0;32mI (1926880) wifi_example: Running...[0m
+[0;32mI (1936880) wifi_example: Running...[0m
+[0;32mI (1946880) wifi_example: Running...[0m
+[0;32mI (1956880) wifi_example: Running...[0m
+[0;32mI (1966880) wifi_example: Running...[0m
+[0;32mI (1976880) wifi_example: Running...[0m
+[0;32mI (1986880) wifi_example: Running...[0m
+[0;32mI (1996880) wifi_example: Running...[0m
+[0;32mI (2006880) wifi_example: Running...[0m
+[0;32mI (2016880) wifi_example: Running...[0m
+[0;32mI (2026880) wifi_example: Running...[0m
+[0;32mI (2036880) wifi_example: Running...[0m
+[0;32mI (2046880) wifi_example: Running...[0m
+[0;32mI (2056880) wifi_example: Running...[0m
+[0;32mI (2066880) wifi_example: Running...[0m
+[0;32mI (2076880) wifi_example: Running...[0m
+[0;32mI (2086880) wifi_example: Running...[0m
+[0;32mI (2096880) wifi_example: Running...[0m
+[0;32mI (2106880) wifi_example: Running...[0m
+[0;32mI (2116880) wifi_example: Running...[0m
+[0;32mI (2126880) wifi_example: Running...[0m
+[0;32mI (2136880) wifi_example: Running...[0m
+[0;32mI (2146880) wifi_example: Running...[0m
+[0;32mI (2156880) wifi_example: Running...[0m
+[0;32mI (2166880) wifi_example: Running...[0m
+[0;32mI (2176880) wifi_example: Running...[0m
+[0;32mI (2186880) wifi_example: Running...[0m
+[0;32mI (2196880) wifi_example: Running...[0m
+[0;32mI (2206880) wifi_example: Running...[0m
+[0;32mI (2216880) wifi_example: Running...[0m
+[0;32mI (2226880) wifi_example: Running...[0m
+[0;32mI (2236880) wifi_example: Running...[0m
+[0;32mI (2246880) wifi_example: Running...[0m
+[0;32mI (2256880) wifi_example: Running...[0m
+[0;32mI (2266880) wifi_example: Running...[0m
+[0;32mI (2276880) wifi_example: Running...[0m
+[0;32mI (2286880) wifi_example: Running...[0m
+[0;32mI (2296880) wifi_example: Running...[0m
+[0;32mI (2306880) wifi_example: Running...[0m
+[0;32mI (2316880) wifi_example: Running...[0m
+[0;32mI (2326880) wifi_example: Running...[0m
+[0;32mI (2336880) wifi_example: Running...[0m
+[0;32mI (2346880) wifi_example: Running...[0m
+[0;32mI (2356880) wifi_example: Running...[0m
+[0;32mI (2366880) wifi_example: Running...[0m
+[0;32mI (2376880) wifi_example: Running...[0m
+[0;32mI (2386880) wifi_example: Running...[0m
+[0;32mI (2396880) wifi_example: Running...[0m
+[0;32mI (2406880) wifi_example: Running...[0m
+[0;32mI (2416880) wifi_example: Running...[0m
+[0;32mI (2426880) wifi_example: Running...[0m
+[0;32mI (2436880) wifi_example: Running...[0m
+[0;32mI (2446880) wifi_example: Running...[0m
+[0;32mI (2456880) wifi_example: Running...[0m
+[0;32mI (2466880) wifi_example: Running...[0m
+[0;32mI (2476880) wifi_example: Running...[0m
+[0;32mI (2486880) wifi_example: Running...[0m
+[0;32mI (2496880) wifi_example: Running...[0m
+[0;32mI (2506880) wifi_example: Running...[0m
+[0;32mI (2516880) wifi_example: Running...[0m
+[0;32mI (2526880) wifi_example: Running...[0m
+[0;32mI (2536880) wifi_example: Running...[0m
+[0;32mI (2546880) wifi_example: Running...[0m
+[0;32mI (2556880) wifi_example: Running...[0m
+[0;32mI (2566880) wifi_example: Running...[0m
+[0;32mI (2576880) wifi_example: Running...[0m
+[0;32mI (2586880) wifi_example: Running...[0m
+[0;32mI (2596880) wifi_example: Running...[0m
+[0;32mI (2606880) wifi_example: Running...[0m
+[0;32mI (2616880) wifi_example: Running...[0m
+[0;32mI (2626880) wifi_example: Running...[0m
+[0;32mI (2636880) wifi_example: Running...[0m
+[0;32mI (2646880) wifi_example: Running...[0m
+[0;32mI (2656880) wifi_example: Running...[0m
+[0;32mI (2666880) wifi_example: Running...[0m
+[0;32mI (2676880) wifi_example: Running...[0m
+[0;32mI (2686880) wifi_example: Running...[0m
+[0;32mI (2696880) wifi_example: Running...[0m
+[0;32mI (2706880) wifi_example: Running...[0m
+[0;32mI (2716880) wifi_example: Running...[0m
+[0;32mI (2726880) wifi_example: Running...[0m
+[0;32mI (2736880) wifi_example: Running...[0m
+[0;32mI (2746880) wifi_example: Running...[0m
+[0;32mI (2756880) wifi_example: Running...[0m
+[0;32mI (2766880) wifi_example: Running...[0m
+[0;32mI (2776880) wifi_example: Running...[0m
+[0;32mI (2786880) wifi_example: Running...[0m
+[0;32mI (2796880) wifi_example: Running...[0m
+[0;32mI (2806880) wifi_example: Running...[0m
+[0;32mI (2816880) wifi_example: Running...[0m
+[0;32mI (2826880) wifi_example: Running...[0m
+[0;32mI (2836880) wifi_example: Running...[0m
+[0;32mI (2846880) wifi_example: Running...[0m
+[0;32mI (2856880) wifi_example: Running...[0m
+[0;32mI (2866880) wifi_example: Running...[0m
+[0;32mI (2876880) wifi_example: Running...[0m
+[0;32mI (2886880) wifi_example: Running...[0m
+[0;32mI (2896880) wifi_example: Running...[0m
+[0;32mI (2906880) wifi_example: Running...[0m
+[0;32mI (2916880) wifi_example: Running...[0m
+[0;32mI (2926880) wifi_example: Running...[0m
+[0;32mI (2936880) wifi_example: Running...[0m
+[0;32mI (2946880) wifi_example: Running...[0m
+[0;32mI (2956880) wifi_example: Running...[0m
+[0;32mI (2966880) wifi_example: Running...[0m
+[0;32mI (2976880) wifi_example: Running...[0m
+[0;32mI (2986880) wifi_example: Running...[0m
+[0;32mI (2996880) wifi_example: Running...[0m
+[0;32mI (3006880) wifi_example: Running...[0m
+[0;32mI (3016880) wifi_example: Running...[0m
+[0;32mI (3026880) wifi_example: Running...[0m
+[0;32mI (3036880) wifi_example: Running...[0m
+[0;32mI (3046880) wifi_example: Running...[0m
+[0;32mI (3056880) wifi_example: Running...[0m
+[0;32mI (3066880) wifi_example: Running...[0m
+[0;32mI (3076880) wifi_example: Running...[0m
+[0;32mI (3086880) wifi_example: Running...[0m
+[0;32mI (3096880) wifi_example: Running...[0m
+[0;32mI (3106880) wifi_example: Running...[0m
+[0;32mI (3116880) wifi_example: Running...[0m
+[0;32mI (3126880) wifi_example: Running...[0m
+[0;32mI (3136880) wifi_example: Running...[0m
+[0;32mI (3146880) 
