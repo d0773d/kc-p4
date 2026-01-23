@@ -1,0 +1,48 @@
+menu "ESP-Hosted Slave OTA Config"
+
+choice OTA_METHOD
+    prompt "Select OTA Method"
+    default OTA_METHOD_PARTITION
+    help
+        Choose the OTA method for updating slave firmware.
+
+config OTA_METHOD_PARTITION
+    bool "Partition OTA"
+    help
+        Read firmware from dedicated partition
+
+endchoice
+
+########### OTA with Partition ########
+config OTA_PARTITION_LABEL
+    string "Partition Label"
+    depends on OTA_METHOD_PARTITION
+    default "slave_fw"
+    help
+        Label of the partition containing firmware
+
+########### OTA Verification Options ############
+menu "OTA Verification Options"
+
+    config OTA_VERSION_CHECK_HOST_SLAVE
+        bool "Host-Slave version compatibility check"
+        default y
+        help
+            Check if host and slave firmware have compatible major.minor versions.
+            If host is X.Y.Z and slave is A.B.C, warn if X.Y != A.B.
+
+            This ensures compatible API versions between host and slave.
+
+    config OTA_VERSION_CHECK_SLAVEFW_SLAVE
+        bool "Skip OTA if slave firmware versions match"
+        default y
+        help
+            Compare current running slave firmware version with new firmware version.
+            Skip OTA if versions are identical to avoid unnecessary updates.
+
+            Disable this to force OTA even when versions match.
+
+endmenu
+
+
+endmenu
