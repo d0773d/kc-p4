@@ -22,6 +22,18 @@ static const char* TAG = "ota_partition";
 #define CHUNK_SIZE 1500
 #endif
 
+static void copy_version_string(char* dest, size_t dest_len, const char* src)
+{
+	if (dest_len == 0 || dest == NULL || src == NULL) {
+		return;
+	}
+
+	size_t max_copy = dest_len - 1;
+	size_t src_len = strnlen(src, max_copy);
+	memcpy(dest, src, src_len);
+	dest[src_len] = '\0';
+}
+
 /* Function to parse ESP32 image header and get firmware info */
 static esp_err_t parse_image_header(const esp_partition_t* partition, size_t* firmware_size, char* app_version_str, size_t version_str_len)
 {
@@ -71,14 +83,12 @@ static esp_err_t parse_image_header(const esp_partition_t* partition, size_t* fi
 			size_t app_desc_offset = sizeof(image_header) + sizeof(segment_header);
 			ret = esp_partition_read(partition, app_desc_offset, &app_desc, sizeof(app_desc));
 			if (ret == ESP_OK) {
-				strncpy(app_version_str, app_desc.version, version_str_len - 1);
-				app_version_str[version_str_len - 1] = '\0';
+				copy_version_string(app_version_str, version_str_len, app_desc.version);
 				ESP_LOGI(TAG, "Found app description: version='%s', project_name='%s'",
 						app_desc.version, app_desc.project_name);
 			} else {
 				ESP_LOGW(TAG, "Failed to read app description: %s", esp_err_to_name(ret));
-				strncpy(app_version_str, "unknown", version_str_len - 1);
-				app_version_str[version_str_len - 1] = '\0';
+				copy_version_string(app_version_str, version_str_len, "unknown");
 			}
 		}
 	}
