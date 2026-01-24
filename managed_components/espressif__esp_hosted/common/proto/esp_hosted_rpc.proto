@@ -69,6 +69,14 @@ enum RpcFeatureOption {
 	// add additional feature options here
 }
 
+enum Rpc_WifiProvCmd {
+	PROV_CMD_NONE = 0;
+	PROV_CMD_START = 1;
+	PROV_CMD_STOP = 2;
+	PROV_CMD_STATUS = 3;
+	PROV_CMD_RESET = 4;
+}
+
 enum RpcId {
 	MsgId_Invalid = 0;
 
