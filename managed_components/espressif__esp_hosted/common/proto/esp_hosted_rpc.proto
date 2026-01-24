@@ -249,10 +249,12 @@ enum RpcId {
 	 * - BT Init/Deinit/Enable/Disable
 	 */
 	Req_FeatureControl                = 387; //0x183
+	Req_WifiIsProvisioned             = 388; //0x184
+	Req_WifiProvControl               = 389; //0x185
 
 	/* Add new control path command response before Req_Max
 	 * and update Req_Max */
-	Req_Max = 388; //0x184
+	Req_Max = 390; //0x186
 
 	/** Response Msgs **/
 	Resp_Base                         = 512;
@@ -418,11 +420,13 @@ enum RpcId {
 	Resp_IfaceMacAddrSetGet           = 641;
 	Resp_IfaceMacAddrLenGet           = 642;
 	Resp_FeatureControl               = 643;
+	Resp_WifiIsProvisioned            = 644; //0x284
+	Resp_WifiProvControl              = 645; //0x285
 
 	/* Add new control path command response before Resp_Max
 	 * and update Resp_Max */
-	Resp_Max = 644;
-
+	Resp_Max = 646;
+	
 	/** Event Msgs **/
 	Event_Base = 768;
 	Event_ESPInit = 769;
@@ -448,10 +452,11 @@ enum RpcId {
 	Event_WifiDppUriReady = 785;
 	Event_WifiDppCfgRecvd = 786;
 	Event_WifiDppFail = 787;
+	Event_WifiProvState = 788;
 
 	/* Add new control path command notification before Event_Max
 	 * and update Event_Max */
-	Event_Max = 788;
+	Event_Max = 789;
 }
 
 message wifi_init_config {
@@ -939,6 +944,18 @@ message eap_fast_config {
 	int32 fast_provisioning = 1;        // Enable or disable Fast Provisioning in EAP-FAST (0 = disabled, 1 = enabled)
 	int32 fast_max_pac_list_len = 2;    // Maximum length of the PAC (Protected Access Credential) list
 	bool fast_pac_format_binary = 3;    // Set to true for binary format PAC, false for ASCII format PAC
+}
+
+/* WiFi Provisioning structures */
+message wifi_prov_params {
+	bytes device_name = 1;        /**< BLE device name for provisioning (32 chars max) */
+	bytes pop = 2;                /**< Proof of possession string (optional) */
+	uint32 timeout_ms = 3;        /**< Provisioning timeout in milliseconds (0 = no timeout) */
+}
+
+message wifi_prov_state {
+	int32 state = 1;              /**< Provisioning state: 0=idle, 1=started, 2=cred_recv, 3=success, 4=fail */
+	bytes info = 2;               /**< Additional state information or error message */
 }
 
 /* Control path structures */
@@ -1604,6 +1621,26 @@ message Rpc_Resp_FeatureControl {
 	RpcFeatureOption option = 4;
 };
 
+
+message Rpc_Req_WifiIsProvisioned {
+}
+
+message Rpc_Resp_WifiIsProvisioned {
+	int32 resp = 1;
+	bool provisioned = 2;
+}
+
+message Rpc_Req_WifiProvControl {
+	Rpc_WifiProvCmd command = 1;
+	wifi_prov_params params = 2;  /**< Only used for START command */
+}
+
+message Rpc_Resp_WifiProvControl {
+	int32 resp = 1;
+	Rpc_WifiProvCmd command = 2;
+	wifi_prov_state state = 3;    /**< Current provisioning state */
+}
+
 /** Event structure **/
 
 message Rpc_Event_WifiEventNoArgs {
@@ -1916,6 +1953,12 @@ message Rpc_Event_WifiDppFail {
 	int32 reason = 2; // failure reason
 }
 
+
+message Rpc_Event_WifiProvState {
+	int32 resp = 1;
+	wifi_prov_state state = 2;
+}
+
 message Rpc {
 	/* msg_type could be req, resp or Event */
 	RpcType msg_type = 1;
@@ -2056,6 +2099,9 @@ message Rpc {
 
 		Rpc_Req_FeatureControl              req_feature_control               = 387;
 
+		Rpc_Req_WifiIsProvisioned       req_wifi_is_provisioned       = 388;
+		Rpc_Req_WifiProvControl         req_wifi_prov_control         = 389;
+
 		/** Responses **/
 		Rpc_Resp_GetMacAddress              resp_get_mac_address               = 513;
 		Rpc_Resp_SetMacAddress              resp_set_mac_address               = 514;
@@ -2184,6 +2230,9 @@ message Rpc {
 
 		Rpc_Resp_FeatureControl             resp_feature_control               = 643;
 
+		Rpc_Resp_WifiIsProvisioned      resp_wifi_is_provisioned      = 644;
+		Rpc_Resp_WifiProvControl        resp_wifi_prov_control        = 645;
+
 		/** Notifications **/
 		Rpc_Event_ESPInit                   event_esp_init                     = 769;
 		Rpc_Event_Heartbeat                 event_heartbeat                    = 770;
@@ -2204,5 +2253,6 @@ message Rpc {
 		Rpc_Event_WifiDppUriReady           event_wifi_dpp_uri_ready           = 785;
 		Rpc_Event_WifiDppCfgRecvd           event_wifi_dpp_cfg_recvd           = 786;
 		Rpc_Event_WifiDppFail               event_wifi_dpp_fail                = 787;
+		Rpc_Event_WifiProvState         event_wifi_prov_state                  = 788;
 	}
 }
