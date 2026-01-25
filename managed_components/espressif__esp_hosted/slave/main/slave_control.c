@@ -25,6 +25,8 @@
 #include "slave_bt.h"
 #include "esp_hosted_coprocessor_fw_ver.h"
 
+#include "provisioning_mgr.h"
+
 #if H_DPP_SUPPORT
 #include "esp_dpp.h"
 #endif
@@ -3313,6 +3315,112 @@ static esp_err_t req_supp_dpp_stop_listen(Rpc *req, Rpc *resp, void *priv_data)
 }
 #endif
 
+/* WiFi Provisioning RPC Handlers */
+
+static esp_err_t req_wifi_is_provisioned(Rpc *req, Rpc *resp, void *priv_data)
+{
+	RPC_TEMPLATE_SIMPLE(RpcRespWifiIsProvisioned, resp_wifi_is_provisioned,
+			RpcReqWifiIsProvisioned, req_wifi_is_provisioned,
+			rpc__resp__wifi_is_provisioned__init);
+
+	// Check if WiFi is already provisioned (has stored credentials)
+	wifi_config_t wifi_cfg;
+	esp_err_t ret = esp_wifi_get_config(WIFI_IF_STA, &wifi_cfg);
+	bool provisioned = (ret == ESP_OK && wifi_cfg.sta.ssid[0] != '\0');
+	
+	resp_payload->provisioned = provisioned;
+	
+	ESP_LOGI(TAG, "WiFi provisioned: %s", provisioned ? "yes" : "no");
+	
+	return ESP_OK;
+}
+
+static esp_err_t req_wifi_prov_control(Rpc *req, Rpc *resp, void *priv_data)
+{
+	RPC_TEMPLATE(RpcRespWifiProvControl, resp_wifi_prov_control,
+			RpcReqWifiProvControl, req_wifi_prov_control,
+			rpc__resp__wifi_prov_control__init);
+
+	Rpc__WifiProvCmd command = req_payload->command;
+	esp_err_t ret = ESP_OK;
+	
+	ESP_LOGI(TAG, "Provisioning command: %d", command);
+	
+	// Copy command to response
+	resp_payload->command = command;
+	
+	switch (command) {
+		case RPC__WIFI_PROV_CMD__PROV_CMD_START: {
+			hosted_prov_params_t params = {
+				.device_name = {0},
+				.pop = {0},
+				.timeout_ms = 0
+			};
+			
+			// Parse parameters if provided
+			if (req_payload->params) {
+				if (req_payload->params->device_name.len > 0) {
+					size_t len = req_payload->params->device_name.len;
+					if (len >= sizeof(params.device_name)) {
+						len = sizeof(params.device_name) - 1;
+					}
+					memcpy(params.device_name, 
+						   req_payload->params->device_name.data, len);
+				}
+				
+				if (req_payload->params->pop.len > 0) {
+					size_t len = req_payload->params->pop.len;
+					if (len >= sizeof(params.pop)) {
+						len = sizeof(params.pop) - 1;
+					}
+					memcpy(params.pop, 
+						   req_payload->params->pop.data, len);
+				}
+				
+				params.timeout_ms = req_payload->params->timeout_ms;
+			}
+			
+			ret = hosted_prov_mgr_start(&params, NULL, NULL);
+			break;
+		}
+		
+		case RPC__WIFI_PROV_CMD__PROV_CMD_STOP:
+			ret = hosted_prov_mgr_stop();
+			break;
+		
+		case RPC__WIFI_PROV_CMD__PROV_CMD_STATUS: {
+			hosted_prov_state_info_t state_info;
+			ret = hosted_prov_mgr_get_state(&state_info);
+			
+			// Allocate and fill state in response
+			if (ret == ESP_OK) {
+				RPC_ALLOC_ASSIGN(WifiProvState, resp_payload->state,
+						wifi_prov_state__init);
+				resp_payload->state->state = state_info.state;
+				
+				size_t info_len = strlen(state_info.info);
+				if (info_len > 0) {
+					RPC_RESP_COPY_BYTES(resp_payload->state->info, 
+							state_info.info, info_len);
+				}
+			}
+			break;
+		}
+		
+		case RPC__WIFI_PROV_CMD__PROV_CMD_RESET:
+			ret = hosted_prov_mgr_reset_credentials();
+			break;
+		
+		default:
+			ESP_LOGW(TAG, "Unknown provisioning command: %d", command);
+			RPC_RET_FAIL(ESP_ERR_INVALID_ARG);
+	}
+	
+	RPC_RET_FAIL_IF(ret);
+	
+	return ESP_OK;
+}
+
 static esp_rpc_req_t req_table[] = {
 	{
 		.req_num = RPC_ID__Req_GetMACAddress ,
@@ -3733,6 +3841,14 @@ static esp_rpc_req_t req_table[] = {
 	{
 		.req_num = RPC_ID__Req_AppGetDesc,
 		.command_handler = req_app_get_desc
+	},
+		{
+		.req_num = RPC_ID__Req_WifiIsProvisioned,
+		.command_handler = req_wifi_is_provisioned
+	},
+	{
+		.req_num = RPC_ID__Req_WifiProvControl,
+		.command_handler = req_wifi_prov_control
 	},
 };
 
@@ -4410,7 +4526,7 @@ esp_err_t rpc_evt_handler(uint32_t session_id,const uint8_t *inbuf,
 			ESP_LOGE(TAG, "Incorrect/unsupported Ctrl Notification[%u]\n",ntfy->msg_id);
 			goto err;
 			break;
-		}
+		}rpc_req_handler
 	}
 
 	if (ret) {
