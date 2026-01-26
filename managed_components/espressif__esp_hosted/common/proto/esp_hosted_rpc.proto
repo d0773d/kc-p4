@@ -26,6 +26,14 @@ enum Rpc_WifiSecProt {
 	WPA2_WPA3_PSK = 7;
 }
 
+enum Rpc_WifiProvCmd {
+	PROV_CMD_NONE = 0;
+	PROV_CMD_START = 1;
+	PROV_CMD_STOP = 2;
+	PROV_CMD_STATUS = 3;
+	PROV_CMD_RESET = 4;
+}
+
 /* enums for Control path */
 enum Rpc_Status {
 	Connected = 0;
@@ -254,7 +262,7 @@ enum RpcId {
 
 	/* Add new control path command response before Req_Max
 	 * and update Req_Max */
-	Req_Max = 390; //0x186
+	Req_Max = 392; //0x186
 
 	/** Response Msgs **/
 	Resp_Base                         = 512;
@@ -458,6 +466,8 @@ enum RpcId {
 	 * and update Event_Max */
 	Event_Max = 789;
 }
+
+
 
 message wifi_init_config {
 	int32          static_rx_buf_num = 1;       /**< WiFi static RX buffer number */
@@ -1957,6 +1967,37 @@ message Rpc_Event_WifiDppFail {
 message Rpc_Event_WifiProvState {
 	int32 resp = 1;
 	wifi_prov_state state = 2;
+}
+
+message WifiProvParams {
+	bytes device_name = 1;
+	bytes pop = 2;
+	uint32 timeout_ms = 3;
+}
+
+message WifiProvState {
+	uint32 state = 1;
+	bytes info = 2;
+}
+
+message RpcReqWifiIsProvisioned {
+	// No parameters needed
+}
+
+message RpcRespWifiIsProvisioned {
+	int32 resp = 1;
+	bool provisioned = 2;
+}
+
+message RpcReqWifiProvControl {
+	Rpc_WifiProvCmd command = 1;
+	WifiProvParams params = 2;
+}
+
+message RpcRespWifiProvControl {
+	int32 resp = 1;
+	Rpc_WifiProvCmd command = 2;
+	WifiProvState state = 3;
 }
 
 message Rpc {
