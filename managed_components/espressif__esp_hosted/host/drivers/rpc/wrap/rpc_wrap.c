@@ -2325,6 +2325,60 @@ esp_err_t rpc_iface_get_coprocessor_app_desc(esp_hosted_app_desc_t *app_desc)
 	return rpc_rsp_callback(resp);
 }
 
+esp_err_t rpc_wifi_is_provisioned(bool *provisioned)
+{
+	ctrl_cmd_t *req = RPC_DEFAULT_REQ();
+	ctrl_cmd_t *resp = NULL;
+
+	if (!provisioned)
+		return ESP_ERR_INVALID_ARG;
+
+	resp = rpc_slaveif_wifi_is_provisioned(req);
+
+	if (resp && resp->resp_event_status == SUCCESS) {
+		*provisioned = resp->u.wifi_prov_state.provisioned;
+	}
+
+	return rpc_rsp_callback(resp);
+}
+
+esp_err_t rpc_wifi_prov_control(uint32_t command, const uint8_t *device_name, size_t device_name_len, 
+                                  const uint8_t *pop, size_t pop_len, uint32_t timeout_ms,
+                                  uint32_t *state, uint8_t **state_info, size_t *state_info_len)
+{
+	ctrl_cmd_t *req = RPC_DEFAULT_REQ();
+	ctrl_cmd_t *resp = NULL;
+
+	req->u.wifi_prov_config.command = command;
+	
+	if (device_name && device_name_len > 0) {
+		req->u.wifi_prov_config.device_name = device_name;
+		req->u.wifi_prov_config.device_name_len = device_name_len;
+	}
+	
+	if (pop && pop_len > 0) {
+		req->u.wifi_prov_config.pop = pop;
+		req->u.wifi_prov_config.pop_len = pop_len;
+	}
+	
+	req->u.wifi_prov_config.timeout_ms = timeout_ms;
+
+	resp = rpc_slaveif_wifi_prov_control(req);
+
+	if (resp && resp->resp_event_status == SUCCESS) {
+		if (state) {
+			*state = resp->u.wifi_prov_state.state;
+		}
+		if (state_info && state_info_len) {
+			*state_info = resp->u.wifi_prov_state.info;
+			*state_info_len = resp->u.wifi_prov_state.info_len;
+		}
+	}
+
+	return rpc_rsp_callback(resp);
+}
+
+
 int rpc_bt_controller_init(void)
 {
 	rcp_feature_control_t feature_control;
