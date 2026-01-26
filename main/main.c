@@ -1,129 +1,159 @@
+/*
+ * SPDX-FileCopyrightText: 2025 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 #include <stdio.h>
-#include <string.h>
+#include <inttypes.h>
+#include "esp_log.h"
+#include "esp_system.h"
+#include "nvs_flash.h"
+#include "esp_event.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "freertos/event_groups.h"
-#include "esp_system.h"
-#include "esp_wifi.h"
-#include "esp_event.h"
-#include "esp_log.h"
-#include "nvs_flash.h"
+#include "esp_err.h"
+#include "esp_hosted.h"
+#include "esp_hosted_ota.h"
+#include "esp_timer.h"
+#include "esp_app_desc.h"
+#include "esp_hosted_api_types.h"
 
-// Replace with your WiFi credentials
-#define WIFI_SSID      "SSID"
-#define WIFI_PASS      "PASSWORD"
-#define WIFI_MAX_RETRY 5
+#if CONFIG_OTA_METHOD_PARTITION
+#include "ota_partition.h"
+#endif
 
-static const char *TAG = "wifi_example";
-static EventGroupHandle_t s_wifi_event_group;
+static const char *TAG = "c6_ota_flasher";
 
-#define WIFI_CONNECTED_BIT BIT0
-#define WIFI_FAIL_BIT      BIT1
-
-static int s_retry_num = 0;
-
-static void event_handler(void* arg, esp_event_base_t event_base,
-                          int32_t event_id, void* event_data)
+#ifdef CONFIG_OTA_VERSION_CHECK_HOST_SLAVE
+/* Compare host and slave firmware versions */
+static int compare_self_version_with_slave_version(uint32_t slave_version)
 {
-    if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
-        esp_wifi_connect();
-    } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
-        if (s_retry_num < WIFI_MAX_RETRY) {
-            esp_wifi_connect();
-            s_retry_num++;
-            ESP_LOGI(TAG, "retry to connect to the AP");
-        } else {
-            xEventGroupSetBits(s_wifi_event_group, WIFI_FAIL_BIT);
-        }
-        ESP_LOGI(TAG, "connect to the AP fail");
-    } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
-        ip_event_got_ip_t* event = (ip_event_got_ip_t*) event_data;
-        ESP_LOGI(TAG, "got ip:" IPSTR, IP2STR(&event->ip_info.ip));
-        s_retry_num = 0;
-        xEventGroupSetBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
-    }
-}
+    uint32_t host_version = ESP_HOSTED_VERSION_VAL(ESP_HOSTED_VERSION_MAJOR_1,
+            ESP_HOSTED_VERSION_MINOR_1,
+            ESP_HOSTED_VERSION_PATCH_1);
 
-void wifi_init_sta(void)
-{
-    s_wifi_event_group = xEventGroupCreate();
+    // mask out patch level
+    // compare major.minor only
+    slave_version &= 0xFFFFFF00;
+    host_version &= 0xFFFFFF00;
 
-    ESP_ERROR_CHECK(esp_netif_init());
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
-    esp_netif_create_default_wifi_sta();
-
-    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_wifi_init(&cfg));
-
-    esp_event_handler_instance_t instance_any_id;
-    esp_event_handler_instance_t instance_got_ip;
-    ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT,
-                                                         ESP_EVENT_ANY_ID,
-                                                         &event_handler,
-                                                         NULL,
-                                                         &instance_any_id));
-    ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT,
-                                                         IP_EVENT_STA_GOT_IP,
-                                                         &event_handler,
-                                                         NULL,
-                                                         &instance_got_ip));
-
-    wifi_config_t wifi_config = {
-        .sta = {
-            .ssid = WIFI_SSID,
-            .password = WIFI_PASS,
-            .threshold.authmode = WIFI_AUTH_WPA2_PSK,
-            .pmf_cfg = {
-                .capable = true,
-                .required = false
-            },
-        },
-    };
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
-    ESP_ERROR_CHECK(esp_wifi_start());
-
-    ESP_LOGI(TAG, "wifi_init_sta finished.");
-
-    /* Waiting until either the connection is established (WIFI_CONNECTED_BIT) or connection failed for the maximum
-     * number of re-tries (WIFI_FAIL_BIT). The bits are set by event_handler() (see above) */
-    EventBits_t bits = xEventGroupWaitBits(s_wifi_event_group,
-            WIFI_CONNECTED_BIT | WIFI_FAIL_BIT,
-            pdFALSE,
-            pdFALSE,
-            portMAX_DELAY);
-
-    /* xEventGroupWaitBits() returns the bits before the call returned, hence we can test which event actually
-     * happened. */
-    if (bits & WIFI_CONNECTED_BIT) {
-        ESP_LOGI(TAG, "connected to ap SSID:%s password:%s",
-                 WIFI_SSID, WIFI_PASS);
-    } else if (bits & WIFI_FAIL_BIT) {
-        ESP_LOGI(TAG, "Failed to connect to SSID:%s, password:%s",
-                 WIFI_SSID, WIFI_PASS);
+    if (host_version == slave_version) {
+        // versions match
+        return 0;
+    } else if (host_version > slave_version) {
+        // host version > slave version
+#ifndef CONFIG_ESP_HOSTED_FW_VERSION_MISMATCH_WARNING_SUPPRESS
+        ESP_LOGW(TAG, "Version mismatch: Host [%u.%u.%u] > Co-proc [%u.%u.%u] ==> Upgrade co-proc to avoid RPC timeouts",
+            ESP_HOSTED_VERSION_PRINTF_ARGS(host_version), ESP_HOSTED_VERSION_PRINTF_ARGS(slave_version));
+#endif
+        return -1;
     } else {
-        ESP_LOGE(TAG, "UNEXPECTED EVENT");
+        // host version < slave version
+#ifndef CONFIG_ESP_HOSTED_FW_VERSION_MISMATCH_WARNING_SUPPRESS
+        ESP_LOGW(TAG, "Version mismatch: Host [%u.%u.%u] < Co-proc [%u.%u.%u] ==> Upgrade host to avoid compatibility issues",
+            ESP_HOSTED_VERSION_PRINTF_ARGS(host_version), ESP_HOSTED_VERSION_PRINTF_ARGS(slave_version));
+#endif
+        return 1;
     }
 }
+
+/* Check host-slave version compatibility */
+static int compare_host_slave_version(void)
+{
+    /* Get slave version via RPC */
+    esp_hosted_coprocessor_fwver_t slave_version_struct = {0};
+    esp_err_t ret = esp_hosted_get_coprocessor_fwversion(&slave_version_struct);
+
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "Could not get slave firmware version (error: %s)", esp_err_to_name(ret));
+        ESP_LOGW(TAG, "Proceeding without version compatibility check");
+        return ESP_OK;
+    }
+
+    /* Convert slave version to 32-bit value for comparison */
+    uint32_t slave_version = ESP_HOSTED_VERSION_VAL(slave_version_struct.major1,
+            slave_version_struct.minor1,
+            slave_version_struct.patch1);
+
+    /* Log versions */
+    ESP_LOGI(TAG, "Host firmware version: %d.%d.%d", ESP_HOSTED_VERSION_MAJOR_1, ESP_HOSTED_VERSION_MINOR_1, ESP_HOSTED_VERSION_PATCH_1);
+    ESP_LOGI(TAG, "Slave firmware version: %" PRIu32 ".%" PRIu32 ".%" PRIu32,
+             slave_version_struct.major1, slave_version_struct.minor1, slave_version_struct.patch1);
+
+    return compare_self_version_with_slave_version(slave_version);
+}
+#endif
 
 void app_main(void)
 {
-    // Initialize NVS
-    esp_err_t ret = nvs_flash_init();
+	int ret;
+    int host_slave_version_not_compatible = 1;
+
+    ESP_LOGI(TAG, "==========================================================");
+    ESP_LOGI(TAG, "ESP32-P4 with C6 Co-processor OTA Flasher");
+    ESP_LOGI(TAG, "==========================================================");
+
+    /* Initialize NVS */
+    ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());
         ret = nvs_flash_init();
     }
     ESP_ERROR_CHECK(ret);
 
-    ESP_LOGI(TAG, "ESP32-P4 WiFi Remote Example");
-    ESP_LOGI(TAG, "Connecting to WiFi via ESP32-C6 (SDIO)...");
+    /* Initialize event loop */
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
 
-    wifi_init_sta();
+    /* Initialize ESP-Hosted */
+    ESP_LOGI(TAG, "Initializing ESP-Hosted...");
+    ESP_ERROR_CHECK(esp_hosted_init());
+    
+    /* Connect to slave (C6) over SDIO */
+    ESP_LOGI(TAG, "Connecting to C6 co-processor over SDIO...");
+    ESP_ERROR_CHECK(esp_hosted_connect_to_slave());
 
-    // Your application code here
-    while (1) {
-        ESP_LOGI(TAG, "Running...");
-        vTaskDelay(pdMS_TO_TICKS(10000));
+    ESP_LOGI(TAG, "ESP-Hosted initialized successfully");
+
+#ifdef CONFIG_OTA_VERSION_CHECK_HOST_SLAVE
+    /* Check host-slave version compatibility */
+    host_slave_version_not_compatible = compare_host_slave_version();
+#endif
+
+    if (!host_slave_version_not_compatible) {
+        ESP_LOGW(TAG, "Slave OTA not required, so nothing to do!");
+        ESP_LOGI(TAG, "System is ready - versions are compatible");
+        return;
+    }
+
+    /* Perform OTA based on Kconfig selection */
+#if CONFIG_OTA_METHOD_PARTITION
+    ESP_LOGI(TAG, "Using Partition OTA method");
+    ESP_LOGI(TAG, "Reading firmware from partition: %s", CONFIG_OTA_PARTITION_LABEL);
+    ret = ota_partition_perform(CONFIG_OTA_PARTITION_LABEL);
+#else
+    ESP_LOGE(TAG, "No OTA method selected!");
+    return;
+#endif
+
+    if (ret == ESP_HOSTED_SLAVE_OTA_COMPLETED) {
+        ESP_LOGI(TAG, "OTA completed successfully");
+
+        /* Activate the new firmware */
+        ESP_LOGI(TAG, "Activating new C6 firmware...");
+        ret = esp_hosted_slave_ota_activate();
+        if (ret == ESP_OK) {
+            ESP_LOGI(TAG, "C6 will reboot with new firmware");
+            ESP_LOGI(TAG, "********* Restarting P4 host to avoid sync issues **********************");
+            vTaskDelay(pdMS_TO_TICKS(2000));
+            esp_restart();
+        } else {
+            ESP_LOGE(TAG, "Failed to activate OTA: %s", esp_err_to_name(ret));
+        }
+    } else if (ret == ESP_HOSTED_SLAVE_OTA_NOT_REQUIRED) {
+        ESP_LOGI(TAG, "OTA not required - firmware versions match");
+        ESP_LOGI(TAG, "System is ready");
+    } else {
+        ESP_LOGE(TAG, "OTA failed: %s", esp_err_to_name(ret));
     }
 }
