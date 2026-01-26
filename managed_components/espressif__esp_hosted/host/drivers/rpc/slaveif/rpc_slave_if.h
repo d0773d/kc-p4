@@ -336,6 +336,22 @@ typedef struct {
 } rpc_eap_domain_name_t;
 #endif
 
+typedef struct {
+	bool provisioned;
+	uint32_t state;
+	uint8_t *info;
+	size_t info_len;
+} wifi_prov_state_t;
+
+typedef struct {
+	uint32_t command;
+	const uint8_t *device_name;
+	size_t device_name_len;
+	const uint8_t *pop;
+	size_t pop_len;
+	uint32_t timeout_ms;
+} wifi_prov_config_t;
+
 typedef struct Ctrl_cmd_t {
 	/* msg type could be 1. req 2. resp 3. notification */
 	uint8_t msg_type;
@@ -356,6 +372,9 @@ typedef struct Ctrl_cmd_t {
 		wifi_cfg_t                  wifi_config;
 		wifi_mac_t                  wifi_mac;
 		hosted_mode_t               wifi_mode;
+
+		wifi_prov_state_t           wifi_prov_state;
+		wifi_prov_config_t          wifi_prov_config;
 
 		wifi_softap_vendor_ie_t     wifi_softap_vendor_ie;
 		//wifi_softap_conn_sta_list_t wifi_softap_con_sta;
@@ -721,6 +740,9 @@ ctrl_cmd_t * rpc_slaveif_set_slave_dhcp_dns_status(ctrl_cmd_t *req);
 ctrl_cmd_t * rpc_slaveif_iface_mac_addr_set_get(ctrl_cmd_t *req);
 ctrl_cmd_t * rpc_slaveif_feature_control(ctrl_cmd_t *req);
 ctrl_cmd_t * rpc_slaveif_get_coprocessor_app_desc(ctrl_cmd_t *req);
+
+ctrl_cmd_t * rpc_slaveif_wifi_is_provisioned(ctrl_cmd_t *req);
+ctrl_cmd_t * rpc_slaveif_wifi_prov_control(ctrl_cmd_t *req);
 
 ctrl_cmd_t * rpc_slaveif_iface_mac_addr_set_get(ctrl_cmd_t *req);
 ctrl_cmd_t * rpc_slave_feature_command(ctrl_cmd_t *req);;
