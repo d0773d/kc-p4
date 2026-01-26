@@ -62,6 +62,7 @@ int compose_rpc_req(Rpc *req, ctrl_cmd_t *app_req, int32_t *failure_status)
 	switch(req->msg_id) {
 
 	case RPC_ID__Req_GetWifiMode:
+	case RPC_ID__Req_WifiIsProvisioned:
 	//case RPC_ID__Req_GetAPConfig:
 	//case RPC_ID__Req_DisconnectAP:
 	//case RPC_ID__Req_GetSoftAPConfig:
@@ -178,6 +179,35 @@ int compose_rpc_req(Rpc *req, ctrl_cmd_t *app_req, int32_t *failure_status)
 		} else {
 			ESP_LOGI(TAG, "Disable Heartbeat\n");
 		}
+		break;
+		case RPC_ID__Req_WifiProvControl: {
+		RpcReqWifiProvControl *req_payload = NULL;
+		req_payload = (RpcReqWifiProvControl *)g_h.funcs->_h_malloc(sizeof(RpcReqWifiProvControl));
+		if (!req_payload) {
+			ESP_LOGE(TAG, "Failed to allocate memory for WifiProvControl request");
+			return -1;
+		}
+		rpc_req_wifi_prov_control__init(req_payload);
+		
+		req_payload->command = app_req->u.wifi_prov_config.command;
+		
+		if (app_req->u.wifi_prov_config.device_name && app_req->u.wifi_prov_config.device_name_len > 0) {
+			req_payload->has_device_name = true;
+			req_payload->device_name.len = app_req->u.wifi_prov_config.device_name_len;
+			req_payload->device_name.data = (uint8_t *)app_req->u.wifi_prov_config.device_name;
+		}
+		
+		if (app_req->u.wifi_prov_config.pop && app_req->u.wifi_prov_config.pop_len > 0) {
+			req_payload->has_pop = true;
+			req_payload->pop.len = app_req->u.wifi_prov_config.pop_len;
+			req_payload->pop.data = (uint8_t *)app_req->u.wifi_prov_config.pop;
+		}
+		
+		req_payload->has_timeout_ms = true;
+		req_payload->timeout_ms = app_req->u.wifi_prov_config.timeout_ms;
+		
+		req->req_wifi_prov_control = req_payload;
+		req->payload_case = RPC__PAYLOAD_REQ_WIFI_PROV_CONTROL;
 		break;
 	} case RPC_ID__Req_WifiInit: {
 		wifi_init_config_t * p_a = &app_req->u.wifi_init_config;
