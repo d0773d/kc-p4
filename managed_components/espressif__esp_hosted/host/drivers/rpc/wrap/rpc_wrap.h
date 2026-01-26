@@ -85,6 +85,9 @@ esp_err_t rpc_wifi_set_inactive_time(wifi_interface_t ifx, uint16_t sec);
 esp_err_t rpc_wifi_get_inactive_time(wifi_interface_t ifx, uint16_t *sec);
 esp_err_t rpc_get_coprocessor_fwversion(esp_hosted_coprocessor_fwver_t *ver_info);
 
+esp_err_t rpc_wifi_is_provisioned(bool *provisioned);
+esp_err_t rpc_wifi_prov_control(uint32_t command, const uint8_t *device_name, size_t device_name_len, const uint8_t *pop, size_t pop_len, uint32_t timeout_ms, uint32_t *state, uint8_t **state_info, size_t *state_info_len);
+
 esp_err_t rpc_bt_controller_init(void);
 esp_err_t rpc_bt_controller_deinit(bool mem_release);
 esp_err_t rpc_bt_controller_enable(void);
