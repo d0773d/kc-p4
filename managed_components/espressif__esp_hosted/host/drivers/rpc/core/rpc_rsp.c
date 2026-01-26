@@ -5,779 +5,882 @@
  */
 
 #include "rpc_core.h"
-#include "rpc_utils.h"
 #include "rpc_slave_if.h"
+#include "esp_hosted_rpc.h"
+#include "port_esp_hosted_host_wifi_config.h"
 #include "esp_hosted_transport.h"
 #include "esp_hosted_bitmasks.h"
 #include "esp_idf_version.h"
-#include "port_esp_hosted_host_config.h"
-#include "port_esp_hosted_host_wifi_config.h"
 #include "port_esp_hosted_host_log.h"
 #include "esp_hosted_os_abstraction.h"
 
-DEFINE_LOG_TAG(rpc_rsp);
+DEFINE_LOG_TAG(rpc_req);
 
-/* RPC response is result of remote function invokation at slave from host
- * The response will contain the return values of the RPC procedure
- * Return values typically will be simple integer return value of rpc call
- * for simple procedures. For function call with return value as a parameter,
- * RPC will contain full structure returned for that parameter and wrapper
- * level above will return these in expected pointer
- *
- * Responses will typically have two levels:
- * 1. protobuf level response received
- * 2. parse the response so that Ctrl_cmd_t app structure will be populated
- * or parsed from protobuf level response.
+#define ADD_RPC_BUFF_TO_FREE_LATER(BuFf) {                                      \
+	assert((app_req->n_rpc_free_buff_hdls+1)<=MAX_FREE_BUFF_HANDLES);           \
+	app_req->rpc_free_buff_hdls[app_req->n_rpc_free_buff_hdls++] = BuFf;        \
+}
+
+#define RPC_ALLOC_ASSIGN(TyPe,MsG_StRuCt,InItFuNc)                            \
+    TyPe *req_payload = (TyPe *)                                              \
+        g_h.funcs->_h_calloc(1, sizeof(TyPe));                                \
+    if (!req_payload) {                                                       \
+        ESP_LOGE(TAG, "Failed to allocate memory for req->%s\n",#MsG_StRuCt);     \
+        *failure_status = RPC_ERR_MEMORY_FAILURE;                              \
+		return FAILURE;                                                       \
+    }                                                                         \
+    req->MsG_StRuCt = req_payload;                                             \
+	InItFuNc(req_payload);                                                    \
+    ADD_RPC_BUFF_TO_FREE_LATER((uint8_t*)req_payload);
+
+//TODO: How this is different in slave_control.c
+#define RPC_ALLOC_ELEMENT(TyPe,MsG_StRuCt,InIt_FuN) {                         \
+    TyPe *NeW_AllocN = (TyPe *) g_h.funcs->_h_calloc(1, sizeof(TyPe));        \
+    if (!NeW_AllocN) {                                                        \
+        ESP_LOGE(TAG, "Failed to allocate memory for req->%s\n",#MsG_StRuCt);     \
+        *failure_status = RPC_ERR_MEMORY_FAILURE;                              \
+		return FAILURE;                                                       \
+    }                                                                         \
+    ADD_RPC_BUFF_TO_FREE_LATER((uint8_t*)NeW_AllocN);                         \
+    MsG_StRuCt = NeW_AllocN;                                                  \
+    InIt_FuN(MsG_StRuCt);                                                     \
+}
+
+/* RPC request is simple remote function invokation at slave from host
  *
  * For new RPC request, add up switch case for your message
+ * If the RPC function to be invoked does not carry any arguments, just add
+ * case in the top with intentional fall through
+ * If any arguments are needed, you may have to add union for your message
+ * in Ctrl_cmd_t in rpc_api.h and fill the request in new case
+ *
  * For altogether new RPC function addition, please check
- * esp_hosted_fg/common/proto/esp_hosted_config.proto as a start point
+ * esp_hosted_fg/common/proto/esp_hosted_config.proto
  */
-
-#define RPC_ERR_IN_RESP(msGparaM)                                             \
-    if (rpc_msg->msGparaM->resp) {                                            \
-        app_resp->resp_event_status = rpc_msg->msGparaM->resp;                \
-        ESP_LOGW(TAG, "Hosted RPC_Resp [0x%"PRIx16"], uid [%"PRIu32"], resp code [%"PRIi32"]", \
-                app_resp->msg_id, app_resp->uid, app_resp->resp_event_status); \
-        goto fail_parse_rpc_msg;                                              \
-    }
-
-#define RPC_RSP_COPY_BYTES(dst,src) {                                         \
-    if (src.data && src.len) {                                                \
-        g_h.funcs->_h_memcpy(dst, src.data, src.len);                         \
-    }                                                                         \
-}
-
-// copy the rpc record info to the wifi record info
-static int rpc_copy_ap_record(wifi_ap_record_t *ap_record, WifiApRecord *rpc_ap_record)
+int compose_rpc_req(Rpc *req, ctrl_cmd_t *app_req, int32_t *failure_status)
 {
-	RPC_RSP_COPY_BYTES(ap_record->ssid, rpc_ap_record->ssid);
-	RPC_RSP_COPY_BYTES(ap_record->bssid, rpc_ap_record->bssid);
+	switch(req->msg_id) {
 
-	ap_record->primary         = rpc_ap_record->primary;
-	ap_record->second          = rpc_ap_record->second;
-	ap_record->rssi            = rpc_ap_record->rssi;
-	ap_record->authmode        = rpc_ap_record->authmode;
-	ap_record->pairwise_cipher = rpc_ap_record->pairwise_cipher;
-	ap_record->group_cipher    = rpc_ap_record->group_cipher;
-	ap_record->ant             = rpc_ap_record->ant;
+	case RPC_ID__Req_GetWifiMode:
+	case RPC_ID__Req_WifiIsProvisioned:
+	//case RPC_ID__Req_GetAPConfig:
+	//case RPC_ID__Req_DisconnectAP:
+	//case RPC_ID__Req_GetSoftAPConfig:
+	//case RPC_ID__Req_GetSoftAPConnectedSTAList:
+	//case RPC_ID__Req_StopSoftAP:
+	case RPC_ID__Req_WifiGetPs:
+	case RPC_ID__Req_OTABegin:
+	case RPC_ID__Req_OTAEnd:
+	case RPC_ID__Req_OTAActivate:
+	case RPC_ID__Req_WifiDeinit:
+	case RPC_ID__Req_WifiStart:
+	case RPC_ID__Req_WifiStop:
+	case RPC_ID__Req_WifiConnect:
+	case RPC_ID__Req_WifiDisconnect:
+	case RPC_ID__Req_WifiScanStop:
+	case RPC_ID__Req_WifiScanGetApNum:
+	case RPC_ID__Req_WifiClearApList:
+	case RPC_ID__Req_WifiRestore:
+	case RPC_ID__Req_WifiClearFastConnect:
+	case RPC_ID__Req_WifiStaGetApInfo:
+	case RPC_ID__Req_WifiGetMaxTxPower:
+	case RPC_ID__Req_WifiGetChannel:
+	case RPC_ID__Req_WifiGetCountryCode:
+	case RPC_ID__Req_WifiGetCountry:
+	case RPC_ID__Req_WifiApGetStaList:
+	case RPC_ID__Req_WifiStaGetRssi:
+	case RPC_ID__Req_WifiStaGetNegotiatedPhymode:
+	case RPC_ID__Req_WifiStaGetAid:
+	case RPC_ID__Req_WifiGetBand:
+	case RPC_ID__Req_WifiGetBandMode:
+	case RPC_ID__Req_AppGetDesc:
+#if H_WIFI_ENTERPRISE_SUPPORT
+	case RPC_ID__Req_WifiStaEnterpriseEnable:
+	case RPC_ID__Req_WifiStaEnterpriseDisable:
+	case RPC_ID__Req_EapClearIdentity:
+	case RPC_ID__Req_EapClearUsername:
+	case RPC_ID__Req_EapClearPassword:
+	case RPC_ID__Req_EapClearNewPassword:
+	case RPC_ID__Req_EapClearCaCert:
+	case RPC_ID__Req_EapClearCertificateAndKey:
+#endif
+#if H_DPP_SUPPORT
+	case RPC_ID__Req_SuppDppDeinit:
+	case RPC_ID__Req_SuppDppStartListen:
+	case RPC_ID__Req_SuppDppStopListen:
+#endif
+	case RPC_ID__Req_WifiScanGetApRecord: {
+		/* Intentional fallthrough & empty */
+		break;
+	} case RPC_ID__Req_GetMACAddress: {
+		RPC_ALLOC_ASSIGN(RpcReqGetMacAddress, req_get_mac_address,
+				rpc__req__get_mac_address__init);
 
-	ap_record->phy_11b       = H_GET_BIT(WIFI_SCAN_AP_REC_phy_11b_BIT, rpc_ap_record->bitmask);
-	ap_record->phy_11g       = H_GET_BIT(WIFI_SCAN_AP_REC_phy_11g_BIT, rpc_ap_record->bitmask);
-	ap_record->phy_11n       = H_GET_BIT(WIFI_SCAN_AP_REC_phy_11n_BIT, rpc_ap_record->bitmask);
-	ap_record->phy_lr        = H_GET_BIT(WIFI_SCAN_AP_REC_phy_lr_BIT, rpc_ap_record->bitmask);
-	ap_record->phy_11a       = H_GET_BIT(WIFI_SCAN_AP_REC_phy_11a_BIT, rpc_ap_record->bitmask);
-	ap_record->phy_11ac      = H_GET_BIT(WIFI_SCAN_AP_REC_phy_11ac_BIT, rpc_ap_record->bitmask);
-	ap_record->phy_11ax      = H_GET_BIT(WIFI_SCAN_AP_REC_phy_11ax_BIT, rpc_ap_record->bitmask);
-	ap_record->wps           = H_GET_BIT(WIFI_SCAN_AP_REC_wps_BIT, rpc_ap_record->bitmask);
-	ap_record->ftm_responder = H_GET_BIT(WIFI_SCAN_AP_REC_ftm_responder_BIT, rpc_ap_record->bitmask);
-	ap_record->ftm_initiator = H_GET_BIT(WIFI_SCAN_AP_REC_ftm_initiator_BIT, rpc_ap_record->bitmask);
-	ap_record->reserved      = WIFI_SCAN_AP_GET_RESERVED_VAL(rpc_ap_record->bitmask);
+		req_payload->mode = app_req->u.wifi_mac.mode;
 
-	RPC_RSP_COPY_BYTES(ap_record->country.cc, rpc_ap_record->country->cc);
-	ap_record->country.schan        = rpc_ap_record->country->schan;
-	ap_record->country.nchan        = rpc_ap_record->country->nchan;
-	ap_record->country.max_tx_power = rpc_ap_record->country->max_tx_power;
-	ap_record->country.policy       = rpc_ap_record->country->policy;
+		break;
+	} case RPC_ID__Req_SetMacAddress: {
+		wifi_mac_t * p = &app_req->u.wifi_mac;
+		RPC_ALLOC_ASSIGN(RpcReqSetMacAddress, req_set_mac_address,
+				rpc__req__set_mac_address__init);
 
-	ESP_LOGD(TAG, "SSID: %s BSSid: " MACSTR, ap_record->ssid, MAC2STR(ap_record->bssid));
-	ESP_LOGD(TAG, "Primary: %u Second: %u RSSI: %d Authmode: %u",
-			ap_record->primary, ap_record->second,
-			ap_record->rssi, ap_record->authmode
-			);
-	ESP_LOGD(TAG, "PairwiseCipher: %u Groupcipher: %u Ant: %u",
-			ap_record->pairwise_cipher, ap_record->group_cipher,
-			ap_record->ant
-			);
-	ESP_LOGD(TAG, "Bitmask: 11b:%u g:%u n:%u ax: %u lr:%u wps:%u ftm_resp:%u ftm_ini:%u res: %u",
-			ap_record->phy_11b, ap_record->phy_11g,
-			ap_record->phy_11n, ap_record->phy_11ax, ap_record->phy_lr,
-			ap_record->wps, ap_record->ftm_responder,
-			ap_record->ftm_initiator, ap_record->reserved
-			);
-	ESP_LOGD(TAG, "Country cc:%c%c schan: %u nchan: %u max_tx_pow: %d policy: %u",
-			ap_record->country.cc[0], ap_record->country.cc[1], ap_record->country.schan,
-			ap_record->country.nchan, ap_record->country.max_tx_power,
-			ap_record->country.policy);
+		req_payload->mode = p->mode;
+		RPC_REQ_COPY_BYTES(req_payload->mac, p->mac, BSSID_BYTES_SIZE);
 
-	WifiHeApInfo *p_c_he_ap = rpc_ap_record->he_ap;
-	wifi_he_ap_info_t *p_a_he_ap = &ap_record->he_ap;
-	// six bits
-	p_a_he_ap->bss_color = p_c_he_ap->bitmask & 0x3F;
-	p_a_he_ap->partial_bss_color = H_GET_BIT(WIFI_HE_AP_INFO_partial_bss_color_BIT, p_c_he_ap->bitmask);
-	p_a_he_ap->bss_color_disabled = H_GET_BIT(WIFI_HE_AP_INFO_bss_color_disabled_BIT, p_c_he_ap->bitmask);
+		break;
+	} case RPC_ID__Req_SetWifiMode: {
+		hosted_mode_t * p = &app_req->u.wifi_mode;
+		RPC_ALLOC_ASSIGN(RpcReqSetMode, req_set_wifi_mode,
+				rpc__req__set_mode__init);
 
-	ESP_LOGD(TAG, "HE_AP: bss_color %d, partial_bss_color %d, bss_color_disabled %d",
-			p_a_he_ap->bss_color, p_a_he_ap->bss_color_disabled, p_a_he_ap->bss_color_disabled);
+		if ((p->mode < WIFI_MODE_NULL) || (p->mode >= WIFI_MODE_MAX)) {
+			ESP_LOGE(TAG, "Invalid wifi mode\n");
+			*failure_status = RPC_ERR_INCORRECT_ARG;
+			return FAILURE;
+		}
+		req_payload->mode = p->mode;
+		break;
+	} case RPC_ID__Req_WifiSetPs: {
+		wifi_power_save_t * p = &app_req->u.wifi_ps;
+		RPC_ALLOC_ASSIGN(RpcReqSetPs, req_wifi_set_ps,
+				rpc__req__set_ps__init);
 
-	ap_record->bandwidth    = rpc_ap_record->bandwidth;
-	ap_record->vht_ch_freq1 = rpc_ap_record->vht_ch_freq1;
-	ap_record->vht_ch_freq2 = rpc_ap_record->vht_ch_freq2;
+		req_payload->type = p->ps_mode;
+		break;
+	} case RPC_ID__Req_OTAWrite: {
+		ota_write_t *p = & app_req->u.ota_write;
+		RPC_ALLOC_ASSIGN(RpcReqOTAWrite, req_ota_write,
+				rpc__req__otawrite__init);
 
-	return 0;
-}
+		if (!p->ota_data || (p->ota_data_len == 0)) {
+			ESP_LOGE(TAG, "Invalid parameter\n");
+			*failure_status = RPC_ERR_INCORRECT_ARG;
+			return FAILURE;
+		}
 
-/* This will copy rpc response from `Rpc` into
- * application structure `ctrl_cmd_t`
- * This function is called after protobuf decoding is successful
- **/
-int rpc_parse_rsp(Rpc *rpc_msg, ctrl_cmd_t *app_resp)
-{
-	uint16_t i = 0;
+		req_payload->ota_data.data = p->ota_data;
+		req_payload->ota_data.len = p->ota_data_len;
+		break;
+	} case RPC_ID__Req_WifiSetMaxTxPower: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiSetMaxTxPower,
+				req_set_wifi_max_tx_power,
+				rpc__req__wifi_set_max_tx_power__init);
+		req_payload->power = app_req->u.wifi_tx_power.power;
+		break;
+	} case RPC_ID__Req_ConfigHeartbeat: {
+		RPC_ALLOC_ASSIGN(RpcReqConfigHeartbeat, req_config_heartbeat,
+				rpc__req__config_heartbeat__init);
+		req_payload->enable = app_req->u.e_heartbeat.enable;
+		req_payload->duration = app_req->u.e_heartbeat.duration;
+		if (req_payload->enable) {
+			ESP_LOGW(TAG, "Enable heartbeat with duration %ld\n", (long int)req_payload->duration);
+			if (CALLBACK_AVAILABLE != is_event_callback_registered(RPC_ID__Event_Heartbeat))
+				ESP_LOGW(TAG, "Note: ** Subscribe heartbeat event to get notification **\n");
+		} else {
+			ESP_LOGI(TAG, "Disable Heartbeat\n");
+		}
+		break;
+		case RPC_ID__Req_WifiProvControl: {
+		RpcReqWifiProvControl *req_payload = NULL;
+		req_payload = (RpcReqWifiProvControl *)g_h.funcs->_h_malloc(sizeof(RpcReqWifiProvControl));
+		if (!req_payload) {
+			ESP_LOGE(TAG, "Failed to allocate memory for WifiProvControl request");
+			return -1;
+		}
+		rpc_req_wifi_prov_control__init(req_payload);
+		
+		req_payload->command = app_req->u.wifi_prov_config.command;
+		
+		if (app_req->u.wifi_prov_config.device_name && app_req->u.wifi_prov_config.device_name_len > 0) {
+			req_payload->has_device_name = true;
+			req_payload->device_name.len = app_req->u.wifi_prov_config.device_name_len;
+			req_payload->device_name.data = (uint8_t *)app_req->u.wifi_prov_config.device_name;
+		}
+		
+		if (app_req->u.wifi_prov_config.pop && app_req->u.wifi_prov_config.pop_len > 0) {
+			req_payload->has_pop = true;
+			req_payload->pop.len = app_req->u.wifi_prov_config.pop_len;
+			req_payload->pop.data = (uint8_t *)app_req->u.wifi_prov_config.pop;
+		}
+		
+		req_payload->has_timeout_ms = true;
+		req_payload->timeout_ms = app_req->u.wifi_prov_config.timeout_ms;
+		
+		req->req_wifi_prov_control = req_payload;
+		req->payload_case = RPC__PAYLOAD_REQ_WIFI_PROV_CONTROL;
+		break;
+	} case RPC_ID__Req_WifiInit: {
+		wifi_init_config_t * p_a = &app_req->u.wifi_init_config;
+		RPC_ALLOC_ASSIGN(RpcReqWifiInit, req_wifi_init,
+				rpc__req__wifi_init__init);
+		RPC_ALLOC_ELEMENT(WifiInitConfig, req_payload->cfg, wifi_init_config__init);
 
-	/* 1. Check non NULL */
-	if (!rpc_msg || !app_resp) {
-		ESP_LOGE(TAG, "NULL rpc resp or NULL App Resp");
-		goto fail_parse_rpc_msg;
-	}
+		req_payload->cfg->static_rx_buf_num      = p_a->static_rx_buf_num       ;
+		req_payload->cfg->dynamic_rx_buf_num     = p_a->dynamic_rx_buf_num      ;
+		req_payload->cfg->tx_buf_type            = p_a->tx_buf_type             ;
+		req_payload->cfg->static_tx_buf_num      = p_a->static_tx_buf_num       ;
+		req_payload->cfg->dynamic_tx_buf_num     = p_a->dynamic_tx_buf_num      ;
+		req_payload->cfg->rx_mgmt_buf_type       = p_a->rx_mgmt_buf_type        ;
+		req_payload->cfg->rx_mgmt_buf_num        = p_a->rx_mgmt_buf_num         ;
+		req_payload->cfg->cache_tx_buf_num       = p_a->cache_tx_buf_num        ;
+		req_payload->cfg->csi_enable             = p_a->csi_enable              ;
+		req_payload->cfg->ampdu_rx_enable        = p_a->ampdu_rx_enable         ;
+		req_payload->cfg->ampdu_tx_enable        = p_a->ampdu_tx_enable         ;
+		req_payload->cfg->amsdu_tx_enable        = p_a->amsdu_tx_enable         ;
+		req_payload->cfg->nvs_enable             = p_a->nvs_enable              ;
+		req_payload->cfg->nano_enable            = p_a->nano_enable             ;
+		req_payload->cfg->rx_ba_win              = p_a->rx_ba_win               ;
+		req_payload->cfg->wifi_task_core_id      = p_a->wifi_task_core_id       ;
+		req_payload->cfg->beacon_max_len         = p_a->beacon_max_len          ;
+		req_payload->cfg->feature_caps           = p_a->feature_caps            ;
+		req_payload->cfg->mgmt_sbuf_num          = p_a->mgmt_sbuf_num           ;
+		req_payload->cfg->sta_disconnected_pm    = p_a->sta_disconnected_pm     ;
+		req_payload->cfg->espnow_max_encrypt_num = p_a->espnow_max_encrypt_num  ;
+		req_payload->cfg->tx_hetb_queue_num      = p_a->tx_hetb_queue_num       ;
+		req_payload->cfg->dump_hesigb_enable     = p_a->dump_hesigb_enable      ;
+		req_payload->cfg->magic                  = p_a->magic                   ;
 
-	/* 2. update basic fields */
-	app_resp->msg_type = RPC_TYPE__Resp;
-	app_resp->msg_id = rpc_msg->msg_id;
-	app_resp->uid = rpc_msg->uid;
-	ESP_LOGI(TAG, " --> RPC_Resp [0x%x], uid %ld", app_resp->msg_id, app_resp->uid);
+		/* uint64 - TODO: portable? */
+		req_payload->cfg->feature_caps = p_a->feature_caps                      ;
+		break;
+    } case RPC_ID__Req_WifiGetConfig: {
+		wifi_cfg_t * p_a = &app_req->u.wifi_config;
+		RPC_ALLOC_ASSIGN(RpcReqWifiGetConfig, req_wifi_get_config,
+				rpc__req__wifi_get_config__init);
 
-	/* 3. parse Rpc into ctrl_cmd_t */
-	switch (rpc_msg->msg_id) {
-	case RPC_ID__Resp_Base : {
-		// RPC Request not supported
-		app_resp->resp_event_status = ESP_ERR_NOT_SUPPORTED;
-		goto fail_parse_rpc_msg;
-	}
-	case RPC_ID__Resp_GetMACAddress : {
-		RPC_FAIL_ON_NULL(resp_get_mac_address);
-		RPC_ERR_IN_RESP(resp_get_mac_address);
-		RPC_FAIL_ON_NULL(resp_get_mac_address->mac.data);
+		req_payload->iface = p_a->iface;
+		break;
+    } case RPC_ID__Req_WifiSetConfig: {
+		wifi_cfg_t * p_a = &app_req->u.wifi_config;
+		RPC_ALLOC_ASSIGN(RpcReqWifiSetConfig, req_wifi_set_config,
+				rpc__req__wifi_set_config__init);
 
-		RPC_RSP_COPY_BYTES(app_resp->u.wifi_mac.mac, rpc_msg->resp_get_mac_address->mac);
-		ESP_LOGD(TAG, "Mac addr: "MACSTR, MAC2STR(app_resp->u.wifi_mac.mac));
-		break;
-	} case RPC_ID__Resp_SetMacAddress : {
-		RPC_FAIL_ON_NULL(resp_set_mac_address);
-		RPC_ERR_IN_RESP(resp_set_mac_address);
-		break;
-	} case RPC_ID__Resp_GetWifiMode : {
-		RPC_FAIL_ON_NULL(resp_get_wifi_mode);
-		RPC_ERR_IN_RESP(resp_get_wifi_mode);
+		req_payload->iface = p_a->iface;
 
-		app_resp->u.wifi_mode.mode = rpc_msg->resp_get_wifi_mode->mode;
-		break;
-	} case RPC_ID__Resp_SetWifiMode : {
-		RPC_FAIL_ON_NULL(resp_set_wifi_mode);
-		RPC_ERR_IN_RESP(resp_set_wifi_mode);
-		break;
-	} case RPC_ID__Resp_WifiSetPs: {
-		RPC_FAIL_ON_NULL(resp_wifi_set_ps);
-		RPC_ERR_IN_RESP(resp_wifi_set_ps);
-		break;
-	} case RPC_ID__Resp_WifiGetPs : {
-		RPC_FAIL_ON_NULL(resp_wifi_get_ps);
-		RPC_ERR_IN_RESP(resp_wifi_get_ps);
-		app_resp->u.wifi_ps.ps_mode = rpc_msg->resp_wifi_get_ps->type;
-		break;
-	} case RPC_ID__Resp_OTABegin : {
-		RPC_FAIL_ON_NULL(resp_ota_begin);
-		RPC_ERR_IN_RESP(resp_ota_begin);
-		break;
-	} case RPC_ID__Resp_OTAWrite : {
-		RPC_FAIL_ON_NULL(resp_ota_write);
-		RPC_ERR_IN_RESP(resp_ota_write);
-		break;
-	} case RPC_ID__Resp_OTAEnd: {
-		RPC_FAIL_ON_NULL(resp_ota_end);
-		RPC_ERR_IN_RESP(resp_ota_end);
-		break;
-	} case RPC_ID__Resp_OTAActivate: {
-		RPC_FAIL_ON_NULL(resp_ota_activate);
-		RPC_ERR_IN_RESP(resp_ota_activate);
-		break;
-	} case RPC_ID__Resp_WifiSetMaxTxPower: {
-		RPC_FAIL_ON_NULL(resp_set_wifi_max_tx_power);
-		RPC_ERR_IN_RESP(resp_set_wifi_max_tx_power);
-		break;
-	} case RPC_ID__Resp_WifiGetMaxTxPower: {
-		RPC_FAIL_ON_NULL(resp_get_wifi_max_tx_power);
-		RPC_ERR_IN_RESP(resp_get_wifi_max_tx_power);
-		app_resp->u.wifi_tx_power.power =
-			rpc_msg->resp_get_wifi_max_tx_power->power;
-		break;
-	} case RPC_ID__Resp_ConfigHeartbeat: {
-		RPC_FAIL_ON_NULL(resp_config_heartbeat);
-		RPC_ERR_IN_RESP(resp_config_heartbeat);
-		break;
-	} case RPC_ID__Resp_WifiInit: {
-		RPC_FAIL_ON_NULL(resp_wifi_init);
-		RPC_ERR_IN_RESP(resp_wifi_init);
-		break;
-	} case RPC_ID__Resp_WifiDeinit: {
-		RPC_FAIL_ON_NULL(resp_wifi_deinit);
-		RPC_ERR_IN_RESP(resp_wifi_deinit);
-		break;
-	} case RPC_ID__Resp_WifiStart: {
-		RPC_FAIL_ON_NULL(resp_wifi_start);
-		RPC_ERR_IN_RESP(resp_wifi_start);
-		break;
-	} case RPC_ID__Resp_WifiStop: {
-		RPC_FAIL_ON_NULL(resp_wifi_stop);
-		RPC_ERR_IN_RESP(resp_wifi_stop);
-		break;
-	} case RPC_ID__Resp_WifiConnect: {
-		RPC_FAIL_ON_NULL(resp_wifi_connect);
-		RPC_ERR_IN_RESP(resp_wifi_connect);
-		break;
-	} case RPC_ID__Resp_WifiDisconnect: {
-		RPC_FAIL_ON_NULL(resp_wifi_disconnect);
-		RPC_ERR_IN_RESP(resp_wifi_disconnect);
-		break;
-	} case RPC_ID__Resp_WifiSetConfig: {
-		RPC_FAIL_ON_NULL(resp_wifi_set_config);
-		RPC_ERR_IN_RESP(resp_wifi_set_config);
-		break;
-	} case RPC_ID__Resp_WifiGetConfig: {
-		RPC_FAIL_ON_NULL(resp_wifi_set_config);
-		RPC_ERR_IN_RESP(resp_wifi_set_config);
+		RPC_ALLOC_ELEMENT(WifiConfig, req_payload->cfg, wifi_config__init);
 
-		app_resp->u.wifi_config.iface = rpc_msg->resp_wifi_get_config->iface;
-
-		switch (app_resp->u.wifi_config.iface) {
+		switch(req_payload->iface) {
 
 		case WIFI_IF_STA: {
-			wifi_sta_config_t * p_a_sta = &(app_resp->u.wifi_config.u.sta);
-			WifiStaConfig * p_c_sta = rpc_msg->resp_wifi_get_config->cfg->sta;
-			rpc_copy_wifi_sta_config(p_a_sta, p_c_sta);
-			break;
-		}
-		case WIFI_IF_AP: {
-			wifi_ap_config_t * p_a_ap = &(app_resp->u.wifi_config.u.ap);
-			WifiApConfig * p_c_ap = rpc_msg->resp_wifi_get_config->cfg->ap;
+			req_payload->cfg->u_case = WIFI_CONFIG__U_STA;
 
-			RPC_RSP_COPY_BYTES(p_a_ap->ssid, p_c_ap->ssid);
-			RPC_RSP_COPY_BYTES(p_a_ap->password, p_c_ap->password);
-			p_a_ap->ssid_len = p_c_ap->ssid_len;
-			p_a_ap->channel = p_c_ap->channel;
-			p_a_ap->authmode = p_c_ap->authmode;
-			p_a_ap->ssid_hidden = p_c_ap->ssid_hidden;
-			p_a_ap->max_connection = p_c_ap->max_connection;
-			p_a_ap->beacon_interval = p_c_ap->beacon_interval;
-			p_a_ap->csa_count = p_c_ap->csa_count;
-			p_a_ap->dtim_period = p_c_ap->dtim_period;
-			p_a_ap->pairwise_cipher = p_c_ap->pairwise_cipher;
-			p_a_ap->ftm_responder = p_c_ap->ftm_responder;
-			if (p_c_ap->pmf_cfg) {
-				p_a_ap->pmf_cfg.capable = p_c_ap->pmf_cfg->capable;
-				p_a_ap->pmf_cfg.required = p_c_ap->pmf_cfg->required;
-			}
-			p_a_ap->sae_pwe_h2e = p_c_ap->sae_pwe_h2e;
+			wifi_sta_config_t *p_a_sta = &p_a->u.sta;
+			RPC_ALLOC_ELEMENT(WifiStaConfig, req_payload->cfg->sta, wifi_sta_config__init);
+			WifiStaConfig *p_c_sta = req_payload->cfg->sta;
+			RPC_REQ_COPY_STR(p_c_sta->ssid, p_a_sta->ssid, SSID_LENGTH);
+
+			RPC_REQ_COPY_STR(p_c_sta->password, p_a_sta->password, PASSWORD_LENGTH);
+
+			p_c_sta->scan_method = p_a_sta->scan_method;
+			p_c_sta->bssid_set = p_a_sta->bssid_set;
+
+			if (p_a_sta->bssid_set)
+				RPC_REQ_COPY_BYTES(p_c_sta->bssid, p_a_sta->bssid, BSSID_BYTES_SIZE);
+
+			p_c_sta->channel = p_a_sta->channel;
+			p_c_sta->listen_interval = p_a_sta->listen_interval;
+			p_c_sta->sort_method = p_a_sta->sort_method;
+			RPC_ALLOC_ELEMENT(WifiScanThreshold, p_c_sta->threshold, wifi_scan_threshold__init);
+			p_c_sta->threshold->rssi = p_a_sta->threshold.rssi;
+			p_c_sta->threshold->authmode = p_a_sta->threshold.authmode;
+#if H_PRESENT_IN_ESP_IDF_5_4_0
+			p_c_sta->threshold->rssi_5g_adjustment = p_a_sta->threshold.rssi_5g_adjustment;
+#endif
+			RPC_ALLOC_ELEMENT(WifiPmfConfig, p_c_sta->pmf_cfg, wifi_pmf_config__init);
+			p_c_sta->pmf_cfg->capable = p_a_sta->pmf_cfg.capable;
+			p_c_sta->pmf_cfg->required = p_a_sta->pmf_cfg.required;
+
+			if (p_a_sta->rm_enabled)
+				H_SET_BIT(WIFI_STA_CONFIG_1_rm_enabled, p_c_sta->bitmask);
+
+			if (p_a_sta->btm_enabled)
+				H_SET_BIT(WIFI_STA_CONFIG_1_btm_enabled, p_c_sta->bitmask);
+
+			if (p_a_sta->mbo_enabled)
+				H_SET_BIT(WIFI_STA_CONFIG_1_mbo_enabled, p_c_sta->bitmask);
+
+			if (p_a_sta->ft_enabled)
+				H_SET_BIT(WIFI_STA_CONFIG_1_ft_enabled, p_c_sta->bitmask);
+
+			if (p_a_sta->owe_enabled)
+				H_SET_BIT(WIFI_STA_CONFIG_1_owe_enabled, p_c_sta->bitmask);
+
+			if (p_a_sta->transition_disable)
+				H_SET_BIT(WIFI_STA_CONFIG_1_transition_disable, p_c_sta->bitmask);
+
+#if H_DECODE_WIFI_RESERVED_FIELD
+  #if H_WIFI_NEW_RESERVED_FIELD_NAMES
+			WIFI_STA_CONFIG_2_SET_RESERVED_VAL(p_a_sta->reserved2, p_c_sta->he_bitmask);
+  #else
+			WIFI_STA_CONFIG_2_SET_RESERVED_VAL(p_a_sta->he_reserved, p_c_sta->he_bitmask);
+  #endif
+#endif
+
+			p_c_sta->sae_pwe_h2e = p_a_sta->sae_pwe_h2e;
+			p_c_sta->sae_pk_mode = p_a_sta->sae_pk_mode;
+			p_c_sta->failure_retry_cnt = p_a_sta->failure_retry_cnt;
+
+			if (p_a_sta->he_dcm_set)
+				H_SET_BIT(WIFI_STA_CONFIG_2_he_dcm_set_BIT, p_c_sta->he_bitmask);
+
+			// WIFI_HE_STA_CONFIG_he_dcm_max_constellation_tx is two bits wide
+			if (p_a_sta->he_dcm_max_constellation_tx)
+				p_c_sta->he_bitmask |= ((p_a_sta->he_dcm_max_constellation_tx & 0x03) << WIFI_STA_CONFIG_2_he_dcm_max_constellation_tx_BITS);
+
+			// WIFI_HE_STA_CONFIG_he_dcm_max_constellation_rx is two bits wide
+			if (p_a_sta->he_dcm_max_constellation_rx)
+				p_c_sta->he_bitmask |= ((p_a_sta->he_dcm_max_constellation_rx & 0x03) << WIFI_STA_CONFIG_2_he_dcm_max_constellation_rx_BITS);
+
+			if (p_a_sta->he_mcs9_enabled)
+				H_SET_BIT(WIFI_STA_CONFIG_2_he_mcs9_enabled_BIT, p_c_sta->he_bitmask);
+
+			if (p_a_sta->he_su_beamformee_disabled)
+				H_SET_BIT(WIFI_STA_CONFIG_2_he_su_beamformee_disabled_BIT, p_c_sta->he_bitmask);
+
+			if (p_a_sta->he_trig_su_bmforming_feedback_disabled)
+				H_SET_BIT(WIFI_STA_CONFIG_2_he_trig_su_bmforming_feedback_disabled_BIT, p_c_sta->he_bitmask);
+
+			if (p_a_sta->he_trig_mu_bmforming_partial_feedback_disabled)
+				H_SET_BIT(WIFI_STA_CONFIG_2_he_trig_mu_bmforming_partial_feedback_disabled_BIT, p_c_sta->he_bitmask);
+
+			if (p_a_sta->he_trig_cqi_feedback_disabled)
+				H_SET_BIT(WIFI_STA_CONFIG_2_he_trig_cqi_feedback_disabled_BIT, p_c_sta->he_bitmask);
+
+#if H_PRESENT_IN_ESP_IDF_5_5_0
+			if (p_a_sta->vht_su_beamformee_disabled)
+				H_SET_BIT(WIFI_STA_CONFIG_2_vht_su_beamformee_disabled, p_c_sta->he_bitmask);
+
+			if (p_a_sta->vht_mu_beamformee_disabled)
+				H_SET_BIT(WIFI_STA_CONFIG_2_vht_mu_beamformee_disabled, p_c_sta->he_bitmask);
+
+			if (p_a_sta->vht_mcs8_enabled)
+				H_SET_BIT(WIFI_STA_CONFIG_2_vht_mcs8_enabled, p_c_sta->he_bitmask);
+#endif
+
+#if H_DECODE_WIFI_RESERVED_FIELD
+  #if H_WIFI_NEW_RESERVED_FIELD_NAMES
+			WIFI_STA_CONFIG_2_SET_RESERVED_VAL(p_a_sta->reserved2, p_c_sta->he_bitmask);
+  #else
+			WIFI_STA_CONFIG_2_SET_RESERVED_VAL(p_a_sta->he_reserved, p_c_sta->he_bitmask);
+  #endif
+#endif
+
+			RPC_REQ_COPY_BYTES(p_c_sta->sae_h2e_identifier, p_a_sta->sae_h2e_identifier, SAE_H2E_IDENTIFIER_LEN);
+			break;
+		} case WIFI_IF_AP: {
+			req_payload->cfg->u_case = WIFI_CONFIG__U_AP;
+
+			wifi_ap_config_t * p_a_ap = &p_a->u.ap;
+			RPC_ALLOC_ELEMENT(WifiApConfig, req_payload->cfg->ap, wifi_ap_config__init);
+			WifiApConfig * p_c_ap = req_payload->cfg->ap;
+
+			RPC_REQ_COPY_STR(p_c_ap->ssid, p_a_ap->ssid, SSID_LENGTH);
+			RPC_REQ_COPY_STR(p_c_ap->password, p_a_ap->password, PASSWORD_LENGTH);
+			p_c_ap->ssid_len = p_a_ap->ssid_len;
+			p_c_ap->channel = p_a_ap->channel;
+			p_c_ap->authmode = p_a_ap->authmode;
+			p_c_ap->ssid_hidden = p_a_ap->ssid_hidden;
+			p_c_ap->max_connection = p_a_ap->max_connection;
+			p_c_ap->beacon_interval = p_a_ap->beacon_interval;
+			p_c_ap->csa_count = p_a_ap->csa_count;
+			p_c_ap->dtim_period = p_a_ap->dtim_period;
+			p_c_ap->pairwise_cipher = p_a_ap->pairwise_cipher;
+			p_c_ap->ftm_responder = p_a_ap->ftm_responder;
+			RPC_ALLOC_ELEMENT(WifiPmfConfig, p_c_ap->pmf_cfg, wifi_pmf_config__init);
+			p_c_ap->pmf_cfg->capable = p_a_ap->pmf_cfg.capable;
+			p_c_ap->pmf_cfg->required = p_a_ap->pmf_cfg.required;
+			p_c_ap->sae_pwe_h2e = p_a_ap->sae_pwe_h2e;
 #if H_GOT_AP_CONFIG_PARAM_TRANSITION_DISABLE
-			p_a_ap->transition_disable = p_c_ap->transition_disable;
+			p_c_ap->transition_disable = p_a_ap->transition_disable;
 #endif
 #if H_PRESENT_IN_ESP_IDF_5_5_0
-			p_a_ap->sae_ext = p_c_ap->sae_ext;
-			if (p_c_ap->bss_max_idle_cfg) {
-				p_a_ap->bss_max_idle_cfg.period = p_c_ap->bss_max_idle_cfg->period;
-				p_a_ap->bss_max_idle_cfg.protected_keep_alive = p_c_ap->bss_max_idle_cfg->protected_keep_alive;
-			}
-			p_a_ap->gtk_rekey_interval = p_c_ap->gtk_rekey_interval;
+			p_c_ap->sae_ext = p_a_ap->sae_ext;
+			RPC_ALLOC_ELEMENT(WifiBssMaxIdleConfig, p_c_ap->bss_max_idle_cfg, wifi_bss_max_idle_config__init);
+			p_c_ap->bss_max_idle_cfg->period = p_a_ap->bss_max_idle_cfg.period;
+			p_c_ap->bss_max_idle_cfg->protected_keep_alive = p_a_ap->bss_max_idle_cfg.protected_keep_alive;
+			p_c_ap->gtk_rekey_interval = p_a_ap->gtk_rekey_interval;
 #endif
 			break;
+        } default: {
+            ESP_LOGE(TAG, "unexpected wifi iface [%u]\n", p_a->iface);
+			break;
+        }
+
+        } /* switch */
+		break;
+
+    } case RPC_ID__Req_WifiScanStart: {
+		wifi_scan_config_t * p_a = &app_req->u.wifi_scan_config.cfg;
+
+		RPC_ALLOC_ASSIGN(RpcReqWifiScanStart, req_wifi_scan_start,
+				rpc__req__wifi_scan_start__init);
+
+		req_payload->block = app_req->u.wifi_scan_config.block;
+		if (app_req->u.wifi_scan_config.cfg_set) {
+
+			RPC_ALLOC_ELEMENT(WifiScanConfig, req_payload->config, wifi_scan_config__init);
+
+			RPC_ALLOC_ELEMENT(WifiScanTime , req_payload->config->scan_time, wifi_scan_time__init);
+			RPC_ALLOC_ELEMENT(WifiActiveScanTime, req_payload->config->scan_time->active, wifi_active_scan_time__init);
+			ESP_LOGD(TAG, "scan start4\n");
+
+			WifiScanConfig *p_c = req_payload->config;
+			WifiScanTime *p_c_st = NULL;
+			wifi_scan_time_t *p_a_st = &p_a->scan_time;
+
+			RPC_REQ_COPY_STR(p_c->ssid, p_a->ssid, SSID_LENGTH);
+			RPC_REQ_COPY_STR(p_c->bssid, p_a->bssid, MAC_SIZE_BYTES);
+			p_c->channel = p_a->channel;
+			p_c->show_hidden = p_a->show_hidden;
+			p_c->scan_type = p_a->scan_type;
+
+			p_c_st = p_c->scan_time;
+
+			p_c_st->passive = p_a_st->passive;
+			p_c_st->active->min = p_a_st->active.min ;
+			p_c_st->active->max = p_a_st->active.max ;
+
+			p_c->home_chan_dwell_time = p_a->home_chan_dwell_time;
+
+			RPC_ALLOC_ELEMENT(WifiScanChannelBitmap, p_c->channel_bitmap, wifi_scan_channel_bitmap__init);
+			p_c->channel_bitmap->ghz_2_channels = p_a->channel_bitmap.ghz_2_channels;
+			p_c->channel_bitmap->ghz_5_channels = p_a->channel_bitmap.ghz_5_channels;
+
+			req_payload->config_set = 1;
 		}
-		default:
-			ESP_LOGE(TAG, "Unsupported WiFi interface[%u]", app_resp->u.wifi_config.iface);
-		} //switch
+		ESP_LOGI(TAG, "Scan start Req\n");
 
 		break;
 
-	} case RPC_ID__Resp_WifiScanStart: {
-		RPC_FAIL_ON_NULL(resp_wifi_scan_start);
-		RPC_ERR_IN_RESP(resp_wifi_scan_start);
+	} case RPC_ID__Req_WifiScanGetApRecords: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiScanGetApRecords, req_wifi_scan_get_ap_records,
+				rpc__req__wifi_scan_get_ap_records__init);
+		req_payload->number = app_req->u.wifi_scan_ap_list.number;
 		break;
-	} case RPC_ID__Resp_WifiScanStop: {
-		RPC_FAIL_ON_NULL(resp_wifi_scan_stop);
-		RPC_ERR_IN_RESP(resp_wifi_scan_stop);
+	} case RPC_ID__Req_WifiDeauthSta: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiDeauthSta, req_wifi_deauth_sta,
+				rpc__req__wifi_deauth_sta__init);
+		req_payload->aid = app_req->u.wifi_deauth_sta.aid;
 		break;
-	} case RPC_ID__Resp_WifiScanGetApNum: {
-		wifi_scan_ap_list_t *p_a = &(app_resp->u.wifi_scan_ap_list);
-		RPC_FAIL_ON_NULL(resp_wifi_scan_get_ap_num);
-		RPC_ERR_IN_RESP(resp_wifi_scan_get_ap_num);
+	} case RPC_ID__Req_WifiSetStorage: {
+		wifi_storage_t * p = &app_req->u.wifi_storage;
+		RPC_ALLOC_ASSIGN(RpcReqWifiSetStorage, req_wifi_set_storage,
+				rpc__req__wifi_set_storage__init);
+		req_payload->storage = *p;
+		break;
+	} case RPC_ID__Req_WifiSetBandwidth: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiSetBandwidth, req_wifi_set_bandwidth,
+				rpc__req__wifi_set_bandwidth__init);
+		req_payload->ifx = app_req->u.wifi_bandwidth.ifx;
+		req_payload->bw = app_req->u.wifi_bandwidth.bw;
+		break;
+	} case RPC_ID__Req_WifiGetBandwidth: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiGetBandwidth, req_wifi_get_bandwidth,
+				rpc__req__wifi_get_bandwidth__init);
+		req_payload->ifx = app_req->u.wifi_bandwidth.ifx;
+		break;
+	} case RPC_ID__Req_WifiSetChannel: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiSetChannel, req_wifi_set_channel,
+				rpc__req__wifi_set_channel__init);
+		req_payload->primary = app_req->u.wifi_channel.primary;
+		req_payload->second = app_req->u.wifi_channel.second;
+		break;
+	} case RPC_ID__Req_WifiSetCountryCode: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiSetCountryCode, req_wifi_set_country_code,
+				rpc__req__wifi_set_country_code__init);
+		RPC_REQ_COPY_BYTES(req_payload->country, (uint8_t *)&app_req->u.wifi_country_code.cc[0], sizeof(app_req->u.wifi_country_code.cc));
+		req_payload->ieee80211d_enabled = app_req->u.wifi_country_code.ieee80211d_enabled;
+		break;
+	} case RPC_ID__Req_WifiSetCountry: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiSetCountry, req_wifi_set_country,
+				rpc__req__wifi_set_country__init);
 
-		p_a->number = rpc_msg->resp_wifi_scan_get_ap_num->number;
+		RPC_ALLOC_ELEMENT(WifiCountry, req_payload->country, wifi_country__init);
+		RPC_REQ_COPY_BYTES(req_payload->country->cc, (uint8_t *)&app_req->u.wifi_country.cc[0], sizeof(app_req->u.wifi_country.cc));
+		req_payload->country->schan        = app_req->u.wifi_country.schan;
+		req_payload->country->nchan        = app_req->u.wifi_country.nchan;
+		req_payload->country->max_tx_power = app_req->u.wifi_country.max_tx_power;
+		req_payload->country->policy       = app_req->u.wifi_country.policy;
 		break;
-	} case RPC_ID__Resp_WifiScanGetApRecord: {
-		RPC_FAIL_ON_NULL(resp_wifi_scan_get_ap_records);
-		RPC_ERR_IN_RESP(resp_wifi_scan_get_ap_records);
+	} case RPC_ID__Req_WifiApGetStaAid: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiApGetStaAid, req_wifi_ap_get_sta_aid,
+				rpc__req__wifi_ap_get_sta_aid__init);
 
-		rpc_copy_ap_record(&(app_resp->u.wifi_ap_record),
-						   rpc_msg->resp_wifi_scan_get_ap_record->ap_record);
+		uint8_t * p = &app_req->u.wifi_ap_get_sta_aid.mac[0];
+		RPC_REQ_COPY_BYTES(req_payload->mac, p, MAC_SIZE_BYTES);
 		break;
-	} case RPC_ID__Resp_WifiScanGetApRecords: {
-		wifi_scan_ap_list_t *p_a = &(app_resp->u.wifi_scan_ap_list);
-		wifi_ap_record_t *list = NULL;
-		WifiApRecord **p_c_list = NULL;
-
-		RPC_FAIL_ON_NULL(resp_wifi_scan_get_ap_records);
-		RPC_ERR_IN_RESP(resp_wifi_scan_get_ap_records);
-		p_c_list = rpc_msg->resp_wifi_scan_get_ap_records->ap_records;
-
-		p_a->number = rpc_msg->resp_wifi_scan_get_ap_records->number;
-
-		if (!p_a->number) {
-			ESP_LOGI(TAG, "No AP found");
-			goto fail_parse_rpc_msg;
-		}
-		ESP_LOGD(TAG, "Num AP records: %u",
-				app_resp->u.wifi_scan_ap_list.number);
-
-		RPC_FAIL_ON_NULL(resp_wifi_scan_get_ap_records->ap_records);
-
-		list = (wifi_ap_record_t*)g_h.funcs->_h_calloc(p_a->number,
-				sizeof(wifi_ap_record_t));
-		p_a->out_list = list;
-
-		RPC_FAIL_ON_NULL_PRINT(list, "Malloc Failed");
-
-		app_resp->app_free_buff_func = g_h.funcs->_h_free;
-		app_resp->app_free_buff_hdl = list;
-
-		ESP_LOGD(TAG, "Number of available APs is %d", p_a->number);
-		for (i=0; i<p_a->number; i++) {
-			rpc_copy_ap_record(&list[i], p_c_list[i]);
-		}
+	} case RPC_ID__Req_WifiSetProtocol: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiSetProtocol, req_wifi_set_protocol,
+				rpc__req__wifi_set_protocol__init);
+		req_payload->ifx = app_req->u.wifi_protocol.ifx;
+		req_payload->protocol_bitmap = app_req->u.wifi_protocol.protocol_bitmap;
 		break;
-	} case RPC_ID__Resp_WifiStaGetApInfo: {
-		WifiApRecord *p_c = NULL;
-		wifi_ap_record_t *ap_info = NULL;
-		wifi_scan_ap_list_t *p_a = &(app_resp->u.wifi_scan_ap_list);
-
-		RPC_FAIL_ON_NULL(resp_wifi_sta_get_ap_info);
-		RPC_ERR_IN_RESP(resp_wifi_sta_get_ap_info);
-		p_c = rpc_msg->resp_wifi_sta_get_ap_info->ap_record;
-
-		p_a->number = 1;
-
-		RPC_FAIL_ON_NULL(resp_wifi_sta_get_ap_info->ap_record);
-
-		ap_info = (wifi_ap_record_t*)g_h.funcs->_h_calloc(p_a->number,
-				sizeof(wifi_ap_record_t));
-		p_a->out_list = ap_info;
-
-		RPC_FAIL_ON_NULL_PRINT(ap_info, "Malloc Failed");
-
-		app_resp->app_free_buff_func = g_h.funcs->_h_free;
-		app_resp->app_free_buff_hdl = ap_info;
-
-		rpc_copy_ap_record(ap_info, p_c);
+	} case RPC_ID__Req_WifiGetProtocol: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiGetProtocol, req_wifi_get_protocol,
+				rpc__req__wifi_get_protocol__init);
+		req_payload->ifx = app_req->u.wifi_protocol.ifx;
 		break;
-	} case RPC_ID__Resp_WifiClearApList: {
-		RPC_FAIL_ON_NULL(resp_wifi_clear_ap_list);
-		RPC_ERR_IN_RESP(resp_wifi_clear_ap_list);
+	} case RPC_ID__Req_GetCoprocessorFwVersion: {
+		RPC_ALLOC_ASSIGN(RpcReqGetCoprocessorFwVersion, req_get_coprocessor_fwversion,
+				rpc__req__get_coprocessor_fw_version__init);
 		break;
-	} case RPC_ID__Resp_WifiRestore: {
-		RPC_FAIL_ON_NULL(resp_wifi_restore);
-		RPC_ERR_IN_RESP(resp_wifi_restore);
+	} case RPC_ID__Req_WifiSetInactiveTime: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiSetInactiveTime, req_wifi_set_inactive_time,
+				rpc__req__wifi_set_inactive_time__init);
+		req_payload->ifx = app_req->u.wifi_inactive_time.ifx;
+		req_payload->sec = app_req->u.wifi_inactive_time.sec;
 		break;
-	} case RPC_ID__Resp_WifiClearFastConnect: {
-		RPC_FAIL_ON_NULL(resp_wifi_clear_fast_connect);
-		RPC_ERR_IN_RESP(resp_wifi_clear_fast_connect);
-		break;
-	} case RPC_ID__Resp_WifiDeauthSta: {
-		RPC_FAIL_ON_NULL(resp_wifi_deauth_sta);
-		RPC_ERR_IN_RESP(resp_wifi_deauth_sta);
-		break;
-	} case RPC_ID__Resp_WifiSetStorage: {
-		RPC_FAIL_ON_NULL(resp_wifi_set_storage);
-		RPC_ERR_IN_RESP(resp_wifi_set_storage);
-		break;
-	} case RPC_ID__Resp_WifiSetBandwidth: {
-		RPC_FAIL_ON_NULL(resp_wifi_set_bandwidth);
-		RPC_ERR_IN_RESP(resp_wifi_set_bandwidth);
-		break;
-	} case RPC_ID__Resp_WifiGetBandwidth: {
-		RPC_FAIL_ON_NULL(resp_wifi_get_bandwidth);
-		RPC_ERR_IN_RESP(resp_wifi_get_bandwidth);
-		app_resp->u.wifi_bandwidth.bw =
-			rpc_msg->resp_wifi_get_bandwidth->bw;
-		break;
-	} case RPC_ID__Resp_WifiSetChannel: {
-		RPC_FAIL_ON_NULL(resp_wifi_set_channel);
-		RPC_ERR_IN_RESP(resp_wifi_set_channel);
-		break;
-	} case RPC_ID__Resp_WifiGetChannel: {
-		RPC_FAIL_ON_NULL(resp_wifi_get_channel);
-		RPC_ERR_IN_RESP(resp_wifi_get_channel);
-		app_resp->u.wifi_channel.primary =
-			rpc_msg->resp_wifi_get_channel->primary;
-		app_resp->u.wifi_channel.second =
-			rpc_msg->resp_wifi_get_channel->second;
-		break;
-	} case RPC_ID__Resp_WifiSetCountryCode: {
-		RPC_FAIL_ON_NULL(resp_wifi_set_country_code);
-		RPC_ERR_IN_RESP(resp_wifi_set_country_code);
-		break;
-	} case RPC_ID__Resp_WifiGetCountryCode: {
-		RPC_FAIL_ON_NULL(resp_wifi_get_country_code);
-		RPC_ERR_IN_RESP(resp_wifi_get_country_code);
-
-		RPC_RSP_COPY_BYTES(&app_resp->u.wifi_country_code.cc[0],
-				rpc_msg->resp_wifi_get_country_code->country);
-		break;
-	} case RPC_ID__Resp_WifiSetCountry: {
-		RPC_FAIL_ON_NULL(resp_wifi_set_country);
-		RPC_ERR_IN_RESP(resp_wifi_set_country);
-		break;
-	} case RPC_ID__Resp_WifiGetCountry: {
-		RPC_FAIL_ON_NULL(resp_wifi_get_country);
-		RPC_ERR_IN_RESP(resp_wifi_get_country);
-
-		RPC_RSP_COPY_BYTES(&app_resp->u.wifi_country.cc[0],
-				rpc_msg->resp_wifi_get_country->country->cc);
-		app_resp->u.wifi_country.schan        = rpc_msg->resp_wifi_get_country->country->schan;
-		app_resp->u.wifi_country.nchan        = rpc_msg->resp_wifi_get_country->country->nchan;
-		app_resp->u.wifi_country.max_tx_power = rpc_msg->resp_wifi_get_country->country->max_tx_power;
-		app_resp->u.wifi_country.policy       = rpc_msg->resp_wifi_get_country->country->policy;
-		break;
-	} case RPC_ID__Resp_WifiApGetStaList: {
-		RPC_FAIL_ON_NULL(resp_wifi_ap_get_sta_list);
-		RPC_ERR_IN_RESP(resp_wifi_ap_get_sta_list);
-
-		// handle case where slave's num is bigger than our ESP_WIFI_MAX_CONN_NUM
-		uint32_t num_stations = rpc_msg->resp_wifi_ap_get_sta_list->sta_list->num;
-		if (num_stations > ESP_WIFI_MAX_CONN_NUM) {
-			ESP_LOGW(TAG, "Slave returned %ld connected stations, but we can only accept %d items", num_stations, ESP_WIFI_MAX_CONN_NUM);
-			num_stations = ESP_WIFI_MAX_CONN_NUM;
-		}
-
-		WifiStaInfo ** p_c_sta_list = rpc_msg->resp_wifi_ap_get_sta_list->sta_list->sta;
-
-		for (int i = 0; i < num_stations; i++) {
-			wifi_sta_info_t * p_a_sta = &app_resp->u.wifi_ap_sta_list.sta[i];
-
-			RPC_RSP_COPY_BYTES(p_a_sta->mac, p_c_sta_list[i]->mac);
-			p_a_sta->rssi = p_c_sta_list[i]->rssi;
-
-			p_a_sta->phy_11b = H_GET_BIT(WIFI_STA_INFO_phy_11b_BIT, p_c_sta_list[i]->bitmask);
-			p_a_sta->phy_11g = H_GET_BIT(WIFI_STA_INFO_phy_11g_BIT, p_c_sta_list[i]->bitmask);
-			p_a_sta->phy_11n = H_GET_BIT(WIFI_STA_INFO_phy_11n_BIT, p_c_sta_list[i]->bitmask);
-			p_a_sta->phy_lr = H_GET_BIT(WIFI_STA_INFO_phy_lr_BIT, p_c_sta_list[i]->bitmask);
-			p_a_sta->phy_11ax = H_GET_BIT(WIFI_STA_INFO_phy_11ax_BIT, p_c_sta_list[i]->bitmask);
-			p_a_sta->is_mesh_child = H_GET_BIT(WIFI_STA_INFO_is_mesh_child_BIT, p_c_sta_list[i]->bitmask);
-			p_a_sta->reserved = WIFI_STA_INFO_GET_RESERVED_VAL(p_c_sta_list[i]->bitmask);
-		}
-
-		app_resp->u.wifi_ap_sta_list.num = rpc_msg->resp_wifi_ap_get_sta_list->sta_list->num;
-		break;
-	} case RPC_ID__Resp_WifiApGetStaAid: {
-		RPC_FAIL_ON_NULL(resp_wifi_ap_get_sta_aid);
-		RPC_ERR_IN_RESP(resp_wifi_ap_get_sta_aid);
-
-		app_resp->u.wifi_ap_get_sta_aid.aid = rpc_msg->resp_wifi_ap_get_sta_aid->aid;
-		break;
-	} case RPC_ID__Resp_WifiStaGetRssi: {
-		RPC_FAIL_ON_NULL(resp_wifi_sta_get_rssi);
-		RPC_ERR_IN_RESP(resp_wifi_sta_get_rssi);
-
-		app_resp->u.wifi_sta_get_rssi.rssi = rpc_msg->resp_wifi_sta_get_rssi->rssi;
-		break;
-	} case RPC_ID__Resp_WifiSetProtocol: {
-		RPC_FAIL_ON_NULL(resp_wifi_set_protocol);
-		RPC_ERR_IN_RESP(resp_wifi_set_protocol);
-		break;
-	} case RPC_ID__Resp_WifiGetProtocol: {
-		RPC_FAIL_ON_NULL(resp_wifi_get_protocol);
-		RPC_ERR_IN_RESP(resp_wifi_get_protocol);
-		app_resp->u.wifi_protocol.protocol_bitmap =
-			rpc_msg->resp_wifi_get_protocol->protocol_bitmap;
-		break;
-	} case RPC_ID__Resp_WifiStaGetNegotiatedPhymode: {
-		RPC_FAIL_ON_NULL(resp_wifi_sta_get_negotiated_phymode);
-		RPC_ERR_IN_RESP(resp_wifi_sta_get_negotiated_phymode);
-		app_resp->u.wifi_sta_get_negotiated_phymode.phymode =
-			rpc_msg->resp_wifi_sta_get_negotiated_phymode->phymode;
-		break;
-	} case RPC_ID__Resp_WifiStaGetAid: {
-		RPC_FAIL_ON_NULL(resp_wifi_sta_get_aid);
-		RPC_ERR_IN_RESP(resp_wifi_sta_get_aid);
-		app_resp->u.wifi_sta_get_aid.aid =
-			rpc_msg->resp_wifi_sta_get_aid->aid;
-		break;
-	} case RPC_ID__Resp_GetCoprocessorFwVersion: {
-		RPC_FAIL_ON_NULL(resp_get_coprocessor_fwversion);
-		RPC_ERR_IN_RESP(resp_get_coprocessor_fwversion);
-		app_resp->u.coprocessor_fwversion.major1 =
-			rpc_msg->resp_get_coprocessor_fwversion->major1;
-		app_resp->u.coprocessor_fwversion.minor1 =
-			rpc_msg->resp_get_coprocessor_fwversion->minor1;
-		app_resp->u.coprocessor_fwversion.patch1 =
-			rpc_msg->resp_get_coprocessor_fwversion->patch1;
-		break;
-	} case RPC_ID__Resp_WifiSetInactiveTime: {
-		RPC_FAIL_ON_NULL(resp_wifi_set_inactive_time);
-		RPC_ERR_IN_RESP(resp_wifi_set_inactive_time);
-		break;
-	} case RPC_ID__Resp_WifiGetInactiveTime: {
-		RPC_FAIL_ON_NULL(resp_wifi_get_inactive_time);
-		RPC_ERR_IN_RESP(resp_wifi_get_inactive_time);
-		app_resp->u.wifi_inactive_time.sec =
-			rpc_msg->resp_wifi_get_inactive_time->sec;
+	} case RPC_ID__Req_WifiGetInactiveTime: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiGetInactiveTime, req_wifi_get_inactive_time,
+				rpc__req__wifi_get_inactive_time__init);
+		req_payload->ifx = app_req->u.wifi_inactive_time.ifx;
 		break;
 #if H_WIFI_HE_SUPPORT
-	} case RPC_ID__Resp_WifiStaTwtConfig: {
-		RPC_FAIL_ON_NULL(resp_wifi_sta_twt_config);
-		RPC_ERR_IN_RESP(resp_wifi_sta_twt_config);
+	} case RPC_ID__Req_WifiStaTwtConfig: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiStaTwtConfig, req_wifi_sta_twt_config,
+				rpc__req__wifi_sta_twt_config__init);
+		RPC_ALLOC_ELEMENT(WifiTwtConfig, req_payload->config, wifi_twt_config__init);
+		req_payload->config->post_wakeup_event = app_req->u.wifi_twt_config.post_wakeup_event;
+#if H_GOT_TWT_ENABLE_KEEP_ALIVE
+		req_payload->config->twt_enable_keep_alive = app_req->u.wifi_twt_config.twt_enable_keep_alive;
+#endif
 		break;
-	} case RPC_ID__Resp_WifiStaItwtSetup: {
-		RPC_FAIL_ON_NULL(resp_wifi_sta_itwt_setup);
-		RPC_ERR_IN_RESP(resp_wifi_sta_itwt_setup);
+	} case RPC_ID__Req_WifiStaItwtSetup: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiStaItwtSetup, req_wifi_sta_itwt_setup,
+				rpc__req__wifi_sta_itwt_setup__init);
+		RPC_ALLOC_ELEMENT(WifiItwtSetupConfig, req_payload->setup_config, wifi_itwt_setup_config__init);
+#if H_WIFI_HE_GREATER_THAN_ESP_IDF_5_3
+		wifi_itwt_setup_config_t * p_a_cfg = &app_req->u.wifi_itwt_setup_config;
+#else
+		wifi_twt_setup_config_t * p_a_cfg = &app_req->u.wifi_twt_setup_config;
+#endif
+		WifiItwtSetupConfig * p_c_cfg = req_payload->setup_config;
+
+		p_c_cfg->setup_cmd = p_a_cfg->setup_cmd;
+		if (p_a_cfg->trigger)
+			H_SET_BIT(WIFI_ITWT_CONFIG_1_trigger_BIT, p_c_cfg->bitmask_1);
+
+		if (p_a_cfg->flow_type)
+			H_SET_BIT(WIFI_ITWT_CONFIG_1_flow_type_BIT, p_c_cfg->bitmask_1);
+
+		// WIFI_ITWT_CONFIG_1_flow_id_BIT is three bits wide
+		if (p_a_cfg->flow_id)
+			p_c_cfg->bitmask_1 |= ((p_a_cfg->flow_id & 0x07) << WIFI_ITWT_CONFIG_1_flow_id_BIT);
+
+		// WIFI_ITWT_CONFIG_1_wake_invl_expn_BIT is five bits wide
+		if (p_a_cfg->wake_invl_expn)
+			p_c_cfg->bitmask_1 |= ((p_a_cfg->wake_invl_expn & 0x1F) << WIFI_ITWT_CONFIG_1_wake_invl_expn_BIT);
+
+		if (p_a_cfg->wake_duration_unit)
+			H_SET_BIT(WIFI_ITWT_CONFIG_1_wake_duration_unit_BIT, p_c_cfg->bitmask_1);
+
+#if H_DECODE_WIFI_RESERVED_FIELD
+		WIFI_ITWT_CONFIG_1_SET_RESERVED_VAL(p_a_cfg->reserved, p_c_cfg->bitmask_1);
+#endif
+		p_c_cfg->min_wake_dura = p_a_cfg->min_wake_dura;
+		p_c_cfg->wake_invl_mant = p_a_cfg->wake_invl_mant;
+		p_c_cfg->twt_id = p_a_cfg->twt_id;
+		p_c_cfg->timeout_time_ms = p_a_cfg->timeout_time_ms;
+
 		break;
-	} case RPC_ID__Resp_WifiStaItwtTeardown: {
-		RPC_FAIL_ON_NULL(resp_wifi_sta_itwt_teardown);
-		RPC_ERR_IN_RESP(resp_wifi_sta_itwt_teardown);
+	} case RPC_ID__Req_WifiStaItwtTeardown: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiStaItwtTeardown, req_wifi_sta_itwt_teardown,
+				rpc__req__wifi_sta_itwt_teardown__init);
+
+		req_payload->flow_id = app_req->u.wifi_itwt_flow_id;
 		break;
-	} case RPC_ID__Resp_WifiStaItwtSuspend: {
-		RPC_FAIL_ON_NULL(resp_wifi_sta_itwt_suspend);
-		RPC_ERR_IN_RESP(resp_wifi_sta_itwt_suspend);
+	} case RPC_ID__Req_WifiStaItwtSuspend: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiStaItwtSuspend, req_wifi_sta_itwt_suspend,
+				rpc__req__wifi_sta_itwt_suspend__init);
+
+		req_payload->flow_id = app_req->u.wifi_itwt_suspend.flow_id;
+		req_payload->suspend_time_ms = app_req->u.wifi_itwt_suspend.suspend_time_ms;
 		break;
-	} case RPC_ID__Resp_WifiStaItwtGetFlowIdStatus: {
-		RPC_FAIL_ON_NULL(resp_wifi_sta_itwt_get_flow_id_status);
-		RPC_ERR_IN_RESP(resp_wifi_sta_itwt_get_flow_id_status);
-		app_resp->u.wifi_itwt_flow_id_bitmap =
-			rpc_msg->resp_wifi_sta_itwt_get_flow_id_status->flow_id_bitmap;
+	} case RPC_ID__Req_WifiStaItwtGetFlowIdStatus: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiStaItwtGetFlowIdStatus, req_wifi_sta_itwt_get_flow_id_status,
+				rpc__req__wifi_sta_itwt_get_flow_id_status__init);
 		break;
-	} case RPC_ID__Resp_WifiStaItwtSendProbeReq: {
-		RPC_FAIL_ON_NULL(resp_wifi_sta_itwt_suspend);
-		RPC_ERR_IN_RESP(resp_wifi_sta_itwt_suspend);
+	} case RPC_ID__Req_WifiStaItwtSendProbeReq: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiStaItwtSendProbeReq, req_wifi_sta_itwt_send_probe_req,
+				rpc__req__wifi_sta_itwt_send_probe_req__init);
+		req_payload->timeout_ms = app_req->u.wifi_itwt_probe_req_timeout_ms;
 		break;
-	} case RPC_ID__Resp_WifiStaItwtSetTargetWakeTimeOffset: {
-		RPC_FAIL_ON_NULL(resp_wifi_sta_itwt_set_target_wake_time_offset);
-		RPC_ERR_IN_RESP(resp_wifi_sta_itwt_set_target_wake_time_offset);
+	} case RPC_ID__Req_WifiStaItwtSetTargetWakeTimeOffset: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiStaItwtSetTargetWakeTimeOffset, req_wifi_sta_itwt_set_target_wake_time_offset,
+				rpc__req__wifi_sta_itwt_set_target_wake_time_offset__init);
+		req_payload->offset_us = app_req->u.wifi_itwt_set_target_wake_time_offset_us;
 		break;
 #endif // H_WIFI_HE_SUPPORT
 #if H_WIFI_DUALBAND_SUPPORT
-	} case RPC_ID__Resp_WifiSetProtocols: {
-		RPC_FAIL_ON_NULL(resp_wifi_set_protocols);
-		RPC_ERR_IN_RESP(resp_wifi_set_protocols);
-		app_resp->u.wifi_protocols.ifx =
-			rpc_msg->resp_wifi_set_protocols->ifx;
+	} case RPC_ID__Req_WifiSetProtocols: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiSetProtocols, req_wifi_set_protocols,
+				rpc__req__wifi_set_protocols__init);
+		req_payload->ifx = app_req->u.wifi_protocols.ifx;
+
+		RPC_ALLOC_ELEMENT(WifiProtocols, req_payload->protocols, wifi_protocols__init);
+		req_payload->protocols->ghz_2g = app_req->u.wifi_protocols.ghz_2g;
+		req_payload->protocols->ghz_5g = app_req->u.wifi_protocols.ghz_5g;
 		break;
-	} case RPC_ID__Resp_WifiGetProtocols: {
-		RPC_FAIL_ON_NULL(resp_wifi_get_protocols);
-		RPC_ERR_IN_RESP(resp_wifi_get_protocols);
-		app_resp->u.wifi_protocols.ifx =
-			rpc_msg->resp_wifi_get_protocols->ifx;
-		app_resp->u.wifi_protocols.ghz_2g =
-			rpc_msg->resp_wifi_get_protocols->protocols->ghz_2g;
-		app_resp->u.wifi_protocols.ghz_5g =
-			rpc_msg->resp_wifi_get_protocols->protocols->ghz_5g;
+	} case RPC_ID__Req_WifiGetProtocols: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiGetProtocols, req_wifi_get_protocols,
+				rpc__req__wifi_get_protocols__init);
+		req_payload->ifx = app_req->u.wifi_protocols.ifx;
 		break;
-	} case RPC_ID__Resp_WifiSetBandwidths: {
-		RPC_FAIL_ON_NULL(resp_wifi_set_bandwidths);
-		RPC_ERR_IN_RESP(resp_wifi_set_bandwidths);
-		app_resp->u.wifi_bandwidths.ifx =
-			rpc_msg->resp_wifi_set_bandwidths->ifx;
+	} case RPC_ID__Req_WifiSetBandwidths: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiSetBandwidths, req_wifi_set_bandwidths,
+				rpc__req__wifi_set_bandwidths__init);
+		req_payload->ifx = app_req->u.wifi_bandwidths.ifx;
+
+		RPC_ALLOC_ELEMENT(WifiBandwidths, req_payload->bandwidths, wifi_bandwidths__init);
+		req_payload->bandwidths->ghz_2g = app_req->u.wifi_bandwidths.ghz_2g;
+		req_payload->bandwidths->ghz_5g = app_req->u.wifi_bandwidths.ghz_5g;
 		break;
-	} case RPC_ID__Resp_WifiGetBandwidths: {
-		RPC_FAIL_ON_NULL(resp_wifi_get_bandwidths);
-		RPC_ERR_IN_RESP(resp_wifi_get_bandwidths);
-		app_resp->u.wifi_bandwidths.ifx =
-			rpc_msg->resp_wifi_get_bandwidths->ifx;
-		app_resp->u.wifi_bandwidths.ghz_2g =
-			rpc_msg->resp_wifi_get_bandwidths->bandwidths->ghz_2g;
-		app_resp->u.wifi_bandwidths.ghz_5g =
-			rpc_msg->resp_wifi_get_bandwidths->bandwidths->ghz_5g;
+	} case RPC_ID__Req_WifiGetBandwidths: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiGetBandwidths, req_wifi_get_bandwidths,
+				rpc__req__wifi_get_bandwidths__init);
+		req_payload->ifx = app_req->u.wifi_bandwidths.ifx;
 		break;
-	} case RPC_ID__Resp_WifiSetBand: {
-		RPC_FAIL_ON_NULL(resp_wifi_set_country_code);
-		RPC_ERR_IN_RESP(resp_wifi_set_country_code);
+	} case RPC_ID__Req_WifiSetBand: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiSetBand, req_wifi_set_band,
+				rpc__req__wifi_set_band__init);
+		req_payload->band = app_req->u.wifi_band;
 		break;
-	} case RPC_ID__Resp_WifiGetBand: {
-		RPC_FAIL_ON_NULL(resp_wifi_get_band);
-		RPC_ERR_IN_RESP(resp_wifi_get_band);
-		app_resp->u.wifi_band =
-			rpc_msg->resp_wifi_get_band->band;
-		break;
-	} case RPC_ID__Resp_WifiSetBandMode: {
-		RPC_FAIL_ON_NULL(resp_wifi_set_country_code);
-		RPC_ERR_IN_RESP(resp_wifi_set_country_code);
-		break;
-	} case RPC_ID__Resp_WifiGetBandMode: {
-		RPC_FAIL_ON_NULL(resp_wifi_get_bandmode);
-		RPC_ERR_IN_RESP(resp_wifi_get_bandmode);
-		app_resp->u.wifi_band_mode =
-			rpc_msg->resp_wifi_get_bandmode->bandmode;
+	} case RPC_ID__Req_WifiSetBandMode: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiSetBandMode, req_wifi_set_bandmode,
+				rpc__req__wifi_set_band_mode__init);
+		req_payload->bandmode = app_req->u.wifi_band_mode;
 		break;
 #endif // H_WIFI_DUALBAND_SUPPORT
-	} case RPC_ID__Resp_IfaceMacAddrSetGet: {
-		RPC_FAIL_ON_NULL(resp_iface_mac_addr_set_get);
-		RPC_ERR_IN_RESP(resp_iface_mac_addr_set_get);
-		RPC_RSP_COPY_BYTES(app_resp->u.iface_mac.mac, rpc_msg->resp_iface_mac_addr_set_get->mac);
+	} case RPC_ID__Req_IfaceMacAddrSetGet: {
+		RPC_ALLOC_ASSIGN(RpcReqIfaceMacAddrSetGet, req_iface_mac_addr_set_get,
+				rpc__req__iface_mac_addr_set_get__init);
+		req_payload->set = app_req->u.iface_mac.set;
+		req_payload->type = app_req->u.iface_mac.type;
+		if (req_payload->set) {
+			RPC_REQ_COPY_BYTES(req_payload->mac, app_req->u.iface_mac.mac,
+					app_req->u.iface_mac.mac_len);
+		}
 		break;
-	} case RPC_ID__Resp_IfaceMacAddrLenGet: {
-		RPC_FAIL_ON_NULL(resp_iface_mac_addr_len_get);
-		RPC_ERR_IN_RESP(resp_iface_mac_addr_len_get);
-		app_resp->u.iface_mac_len.type =
-				rpc_msg->resp_iface_mac_addr_len_get->type;
-		app_resp->u.iface_mac_len.len =
-				rpc_msg->resp_iface_mac_addr_len_get->len;
+	} case RPC_ID__Req_FeatureControl: {
+		RPC_ALLOC_ASSIGN(RpcReqFeatureControl, req_feature_control,
+				rpc__req__feature_control__init);
+		// convert from rpc_slave_if.h enums to proto enums
+		switch (app_req->u.feature_control.feature) {
+		case FEATURE_BT:
+			req_payload->feature = RPC_FEATURE__Feature_Bluetooth;
+			break;
+		default:
+			req_payload->feature = RPC_FEATURE__Feature_None;
+			break;
+		}
+		switch (app_req->u.feature_control.command) {
+		case FEATURE_COMMAND_BT_INIT:
+			req_payload->command = RPC_FEATURE_COMMAND__Feature_Command_BT_Init;
+			break;
+		case FEATURE_COMMAND_BT_DEINIT:
+			req_payload->command = RPC_FEATURE_COMMAND__Feature_Command_BT_Deinit;
+			break;
+		case FEATURE_COMMAND_BT_ENABLE:
+			req_payload->command = RPC_FEATURE_COMMAND__Feature_Command_BT_Enable;
+			break;
+		case FEATURE_COMMAND_BT_DISABLE:
+			req_payload->command = RPC_FEATURE_COMMAND__Feature_Command_BT_Disable;
+			break;
+		default:
+			req_payload->command = RPC_FEATURE_COMMAND__Feature_Command_None;
+			break;
+		}
+		switch (app_req->u.feature_control.option) {
+		case FEATURE_OPTION_BT_DEINIT_RELEASE_MEMORY:
+			req_payload->option = RPC_FEATURE_OPTION__Feature_Option_BT_Deinit_Release_Memory;
+			break;
+		default:
+			req_payload->option = RPC_FEATURE_OPTION__Feature_Option_None;
+			break;
+		}
 		break;
-	} case RPC_ID__Resp_FeatureControl: {
-		RPC_FAIL_ON_NULL(resp_feature_control);
-		RPC_ERR_IN_RESP(resp_feature_control);
+	} case RPC_ID__Req_IfaceMacAddrLenGet: {
+		RPC_ALLOC_ASSIGN(RpcReqIfaceMacAddrLenGet, req_iface_mac_addr_len_get,
+				rpc__req__iface_mac_addr_len_get__init);
+		req_payload->type = app_req->u.iface_mac_len.type;
 		break;
-	} case RPC_ID__Resp_AppGetDesc: {
-		RPC_FAIL_ON_NULL(resp_app_get_desc);
-		RPC_ERR_IN_RESP(resp_app_get_desc);
-		RPC_FAIL_ON_NULL(resp_app_get_desc->app_desc);
-		// copy over the app descriptor elements
-		esp_hosted_app_desc_t *p_a = &app_resp->u.app_desc;
-		EspAppDesc *p_c = rpc_msg->resp_app_get_desc->app_desc;
-		p_a->magic_word = p_c->magic_word;
-		p_a->secure_version = p_c->secure_version;
-		RPC_RSP_COPY_BYTES(p_a->version, p_c->version);
-		RPC_RSP_COPY_BYTES(p_a->project_name, p_c->project_name);
-		RPC_RSP_COPY_BYTES(p_a->time, p_c->time);
-		RPC_RSP_COPY_BYTES(p_a->date, p_c->date);
-		RPC_RSP_COPY_BYTES(p_a->idf_ver, p_c->idf_ver);
-		RPC_RSP_COPY_BYTES(p_a->app_elf_sha256, p_c->app_elf_sha256);
-		p_a->min_efuse_blk_rev_full = p_c->min_efuse_blk_rev_full;
-		p_a->max_efuse_blk_rev_full = p_c->max_efuse_blk_rev_full;
-		p_a->mmu_page_size = p_c->mmu_page_size;
-		break;
-	} case RPC_ID__Resp_SetDhcpDnsStatus: {
-		RPC_FAIL_ON_NULL(resp_set_dhcp_dns);
-		RPC_ERR_IN_RESP(resp_set_dhcp_dns);
+	} case RPC_ID__Req_SetDhcpDnsStatus: {
+		RPC_ALLOC_ASSIGN(RpcReqSetDhcpDnsStatus, req_set_dhcp_dns,
+				rpc__req__set_dhcp_dns_status__init);
+		RpcReqSetDhcpDnsStatus *p_c = req_payload;
+		rpc_set_dhcp_dns_status_t* p_a = &app_req->u.slave_dhcp_dns_status;
+
+		p_c->iface = p_a->iface;
+		p_c->dhcp_up = p_a->dhcp_up;
+		p_c->dns_up = p_a->dns_up;
+		p_c->dns_type = p_a->dns_type;
+		p_c->net_link_up = p_a->net_link_up;
+
+		RPC_REQ_COPY_STR(p_c->dhcp_ip, p_a->dhcp_ip, 64);
+		RPC_REQ_COPY_STR(p_c->dhcp_nm, p_a->dhcp_nm, 64);
+		RPC_REQ_COPY_STR(p_c->dhcp_gw, p_a->dhcp_gw, 64);
+		RPC_REQ_COPY_STR(p_c->dns_ip, p_a->dns_ip, 64);
 		break;
 #if H_WIFI_ENTERPRISE_SUPPORT
-	} case RPC_ID__Resp_WifiStaEnterpriseEnable: {
-		RPC_FAIL_ON_NULL(resp_wifi_sta_enterprise_enable);
-		RPC_ERR_IN_RESP(resp_wifi_sta_enterprise_enable);
+	} case RPC_ID__Req_EapSetIdentity: {
+		RPC_ALLOC_ASSIGN(RpcReqEapSetIdentity, req_eap_set_identity,
+				rpc__req__eap_set_identity__init);
+		RPC_REQ_COPY_BYTES(req_payload->identity, (uint8_t *)app_req->u.eap_identity.identity, app_req->u.eap_identity.len);
+		req_payload->len = app_req->u.eap_identity.len;
 		break;
-	} case RPC_ID__Resp_WifiStaEnterpriseDisable: {
-		RPC_FAIL_ON_NULL(resp_wifi_sta_enterprise_disable);
-		RPC_ERR_IN_RESP(resp_wifi_sta_enterprise_disable);
+	} case RPC_ID__Req_EapSetUsername: {
+		RPC_ALLOC_ASSIGN(RpcReqEapSetUsername, req_eap_set_username,
+				rpc__req__eap_set_username__init);
+		RPC_REQ_COPY_BYTES(req_payload->username, (uint8_t *)app_req->u.eap_username.username, app_req->u.eap_username.len);
+		req_payload->len = app_req->u.eap_username.len;
 		break;
-	} case RPC_ID__Resp_EapSetIdentity: {
-		RPC_FAIL_ON_NULL(resp_eap_set_identity);
-		RPC_ERR_IN_RESP(resp_eap_set_identity);
+	} case RPC_ID__Req_EapSetPassword: {
+		RPC_ALLOC_ASSIGN(RpcReqEapSetPassword, req_eap_set_password,
+				rpc__req__eap_set_password__init);
+		RPC_REQ_COPY_BYTES(req_payload->password, (uint8_t *)app_req->u.eap_password.password, app_req->u.eap_password.len);
+		req_payload->len = app_req->u.eap_password.len;
 		break;
-	} case RPC_ID__Resp_EapClearIdentity: {
-		RPC_FAIL_ON_NULL(resp_eap_clear_identity);
-		RPC_ERR_IN_RESP(resp_eap_clear_identity);
+	} case RPC_ID__Req_EapSetNewPassword: {
+		RPC_ALLOC_ASSIGN(RpcReqEapSetNewPassword, req_eap_set_new_password,
+				rpc__req__eap_set_new_password__init);
+		RPC_REQ_COPY_BYTES(req_payload->new_password, (uint8_t *)app_req->u.eap_password.password, app_req->u.eap_password.len);
+		req_payload->len = app_req->u.eap_password.len;
 		break;
-	} case RPC_ID__Resp_EapSetUsername: {
-		RPC_FAIL_ON_NULL(resp_eap_set_username);
-		RPC_ERR_IN_RESP(resp_eap_set_username);
+	} case RPC_ID__Req_EapSetCaCert: {
+		RPC_ALLOC_ASSIGN(RpcReqEapSetCaCert, req_eap_set_ca_cert,
+				rpc__req__eap_set_ca_cert__init);
+		RPC_REQ_COPY_BYTES(req_payload->ca_cert, (uint8_t *)app_req->u.eap_ca_cert.ca_cert, app_req->u.eap_ca_cert.len);
+		req_payload->ca_cert_len = app_req->u.eap_ca_cert.len;
 		break;
-	} case RPC_ID__Resp_EapClearUsername: {
-		RPC_FAIL_ON_NULL(resp_eap_clear_username);
-		RPC_ERR_IN_RESP(resp_eap_clear_username);
+	} case RPC_ID__Req_EapSetCertificateAndKey: {
+		RPC_ALLOC_ASSIGN(RpcReqEapSetCertificateAndKey, req_eap_set_certificate_and_key,
+				rpc__req__eap_set_certificate_and_key__init);
+		RPC_REQ_COPY_BYTES(req_payload->client_cert, (uint8_t *)app_req->u.eap_cert_key.client_cert, app_req->u.eap_cert_key.client_cert_len);
+		req_payload->client_cert_len = app_req->u.eap_cert_key.client_cert_len;
+		RPC_REQ_COPY_BYTES(req_payload->private_key, (uint8_t *)app_req->u.eap_cert_key.private_key, app_req->u.eap_cert_key.private_key_len);
+		req_payload->private_key_len = app_req->u.eap_cert_key.private_key_len;
+		RPC_REQ_COPY_BYTES(req_payload->private_key_password, (uint8_t *)app_req->u.eap_cert_key.private_key_password, app_req->u.eap_cert_key.private_key_passwd_len);
+		req_payload->private_key_passwd_len = app_req->u.eap_cert_key.private_key_passwd_len;
 		break;
-	} case RPC_ID__Resp_EapSetPassword: {
-		RPC_FAIL_ON_NULL(resp_eap_set_password);
-		RPC_ERR_IN_RESP(resp_eap_set_password);
+	} case RPC_ID__Req_EapSetDisableTimeCheck: {
+		RPC_ALLOC_ASSIGN(RpcReqEapSetDisableTimeCheck, req_eap_set_disable_time_check,
+				rpc__req__eap_set_disable_time_check__init);
+		req_payload->disable = app_req->u.eap_disable_time_check.disable;
 		break;
-	} case RPC_ID__Resp_EapClearPassword: {
-		RPC_FAIL_ON_NULL(resp_eap_clear_password);
-		RPC_ERR_IN_RESP(resp_eap_clear_password);
+	} case RPC_ID__Req_EapSetTtlsPhase2Method: {
+		RPC_ALLOC_ASSIGN(RpcReqEapSetTtlsPhase2Method, req_eap_set_ttls_phase2_method,
+				rpc__req__eap_set_ttls_phase2_method__init);
+		req_payload->type = app_req->u.eap_ttls_phase2;
 		break;
-	} case RPC_ID__Resp_EapSetNewPassword: {
-		RPC_FAIL_ON_NULL(resp_eap_set_new_password);
-		RPC_ERR_IN_RESP(resp_eap_set_new_password);
+	} case RPC_ID__Req_EapSetSuitebCertification: {
+		RPC_ALLOC_ASSIGN(RpcReqEapSetSuiteb192bitCertification, req_eap_set_suiteb_certification,
+				rpc__req__eap_set_suiteb192bit_certification__init);
+		req_payload->enable = app_req->u.eap_suiteb_192bit.enable;
 		break;
-	} case RPC_ID__Resp_EapClearNewPassword: {
-		RPC_FAIL_ON_NULL(resp_eap_clear_new_password);
-		RPC_ERR_IN_RESP(resp_eap_clear_new_password);
+	} case RPC_ID__Req_EapSetPacFile: {
+		RPC_ALLOC_ASSIGN(RpcReqEapSetPacFile, req_eap_set_pac_file,
+				rpc__req__eap_set_pac_file__init);
+		RPC_REQ_COPY_BYTES(req_payload->pac_file, (uint8_t *)app_req->u.eap_pac_file.pac_file, app_req->u.eap_pac_file.len);
+		req_payload->pac_file_len = app_req->u.eap_pac_file.len;
 		break;
-	} case RPC_ID__Resp_EapSetCaCert: {
-		RPC_FAIL_ON_NULL(resp_eap_set_ca_cert);
-		RPC_ERR_IN_RESP(resp_eap_set_ca_cert);
+	} case RPC_ID__Req_EapSetFastParams: {
+		RPC_ALLOC_ASSIGN(RpcReqEapSetFastParams, req_eap_set_fast_params,
+				rpc__req__eap_set_fast_params__init);
+		RPC_ALLOC_ELEMENT(EapFastConfig, req_payload->eap_fast_config, eap_fast_config__init);
+		req_payload->eap_fast_config->fast_provisioning = app_req->u.eap_fast_config.fast_provisioning;
+		req_payload->eap_fast_config->fast_max_pac_list_len = app_req->u.eap_fast_config.fast_max_pac_list_len;
+		req_payload->eap_fast_config->fast_pac_format_binary = app_req->u.eap_fast_config.fast_pac_format_binary;
 		break;
-	} case RPC_ID__Resp_EapClearCaCert: {
-		RPC_FAIL_ON_NULL(resp_eap_clear_ca_cert);
-		RPC_ERR_IN_RESP(resp_eap_clear_ca_cert);
+	} case RPC_ID__Req_EapUseDefaultCertBundle: {
+		RPC_ALLOC_ASSIGN(RpcReqEapUseDefaultCertBundle, req_eap_use_default_cert_bundle,
+				rpc__req__eap_use_default_cert_bundle__init);
+		req_payload->use_default_bundle = app_req->u.eap_default_cert_bundle.use_default;
 		break;
-	} case RPC_ID__Resp_EapSetCertificateAndKey: {
-		RPC_FAIL_ON_NULL(resp_eap_set_certificate_and_key);
-		RPC_ERR_IN_RESP(resp_eap_set_certificate_and_key);
+#if H_GOT_EAP_OKC_SUPPORT
+	} case RPC_ID__Req_WifiSetOkcSupport: {
+		RPC_ALLOC_ASSIGN(RpcReqWifiSetOkcSupport, req_wifi_set_okc_support,
+				rpc__req__wifi_set_okc_support__init);
+		req_payload->enable = app_req->u.wifi_okc_support.enable;
 		break;
-	} case RPC_ID__Resp_EapClearCertificateAndKey: {
-		RPC_FAIL_ON_NULL(resp_eap_clear_certificate_and_key);
-		RPC_ERR_IN_RESP(resp_eap_clear_certificate_and_key);
+#endif
+#if H_GOT_EAP_SET_DOMAIN_NAME
+	} case RPC_ID__Req_EapSetDomainName: {
+		RPC_ALLOC_ASSIGN(RpcReqEapSetDomainName, req_eap_set_domain_name,
+				rpc__req__eap_set_domain_name__init);
+
+		RPC_REQ_COPY_BYTES(req_payload->domain_name, (uint8_t *)app_req->u.eap_domain_name.domain_name, strlen(app_req->u.eap_domain_name.domain_name) + 1);
 		break;
-	} case RPC_ID__Resp_EapGetDisableTimeCheck: {
-		RPC_FAIL_ON_NULL(resp_eap_get_disable_time_check);
-		RPC_ERR_IN_RESP(resp_eap_get_disable_time_check);
-		app_resp->u.eap_disable_time_check.disable = rpc_msg->resp_eap_get_disable_time_check->disable;
+#endif
+#if H_GOT_SET_EAP_METHODS_API
+	} case RPC_ID__Req_EapSetEapMethods: {
+		RPC_ALLOC_ASSIGN(RpcReqEapSetEapMethods, req_eap_set_eap_methods,
+				rpc__req__eap_set_eap_methods__init);
+		req_payload->methods = app_req->u.methods;
 		break;
-	} case RPC_ID__Resp_EapSetTtlsPhase2Method: {
-		RPC_FAIL_ON_NULL(resp_eap_set_ttls_phase2_method);
-		RPC_ERR_IN_RESP(resp_eap_set_ttls_phase2_method);
-		break;
-	} case RPC_ID__Resp_EapSetSuitebCertification: {
-		RPC_FAIL_ON_NULL(resp_eap_set_suiteb_certification);
-		RPC_ERR_IN_RESP(resp_eap_set_suiteb_certification);
-		break;
-	} case RPC_ID__Resp_EapSetPacFile: {
-		RPC_FAIL_ON_NULL(resp_eap_set_pac_file);
-		RPC_ERR_IN_RESP(resp_eap_set_pac_file);
-		break;
-	} case RPC_ID__Resp_EapSetFastParams: {
-		RPC_FAIL_ON_NULL(resp_eap_set_fast_params);
-		RPC_ERR_IN_RESP(resp_eap_set_fast_params);
-		break;
-	} case RPC_ID__Resp_EapUseDefaultCertBundle: {
-		RPC_FAIL_ON_NULL(resp_eap_use_default_cert_bundle);
-		RPC_ERR_IN_RESP(resp_eap_use_default_cert_bundle);
-		break;
-	} case RPC_ID__Resp_WifiSetOkcSupport: {
-		RPC_FAIL_ON_NULL(resp_wifi_set_okc_support);
-		RPC_ERR_IN_RESP(resp_wifi_set_okc_support);
-		break;
-	} case RPC_ID__Resp_EapSetDomainName: {
-		RPC_FAIL_ON_NULL(resp_eap_set_domain_name);
-		RPC_ERR_IN_RESP(resp_eap_set_domain_name);
-		break;
-	} case RPC_ID__Resp_EapSetDisableTimeCheck: {
-		RPC_FAIL_ON_NULL(resp_eap_set_disable_time_check);
-		RPC_ERR_IN_RESP(resp_eap_set_disable_time_check);
-		break;
-	} case RPC_ID__Resp_EapSetEapMethods: {
-		RPC_FAIL_ON_NULL(resp_eap_set_eap_methods);
-		RPC_ERR_IN_RESP(resp_eap_set_eap_methods);
-		break;
+#endif
 #endif
 #if H_DPP_SUPPORT
-	} case RPC_ID__Resp_SuppDppInit: {
-		RPC_FAIL_ON_NULL(resp_supp_dpp_init);
-		RPC_ERR_IN_RESP(resp_supp_dpp_init);
+	} case RPC_ID__Req_SuppDppInit: {
+		RPC_ALLOC_ASSIGN(RpcReqSuppDppInit,req_supp_dpp_init,
+				rpc__req__supp_dpp_init__init);
+		req_payload->cb = app_req->u.dpp_enable_cb;
 		break;
-	} case RPC_ID__Resp_SuppDppDeinit: {
-		RPC_FAIL_ON_NULL(resp_supp_dpp_deinit);
-		RPC_ERR_IN_RESP(resp_supp_dpp_deinit);
-		break;
-	} case RPC_ID__Resp_SuppDppBootstrapGen: {
-		RPC_FAIL_ON_NULL(resp_supp_dpp_bootstrap_gen);
-		RPC_ERR_IN_RESP(resp_supp_dpp_bootstrap_gen);
-		break;
-	} case RPC_ID__Resp_SuppDppStartListen: {
-		RPC_FAIL_ON_NULL(resp_supp_dpp_start_listen);
-		RPC_ERR_IN_RESP(resp_supp_dpp_start_listen);
-		break;
-	} case RPC_ID__Resp_SuppDppStopListen: {
-		RPC_FAIL_ON_NULL(resp_supp_dpp_stop_listen);
-		RPC_ERR_IN_RESP(resp_supp_dpp_stop_listen);
+	} case RPC_ID__Req_SuppDppBootstrapGen: {
+		RPC_ALLOC_ASSIGN(RpcReqSuppDppBootstrapGen,req_supp_dpp_bootstrap_gen,
+				rpc__req__supp_dpp_bootstrap_gen__init);
+		int str_len;
+		RpcReqSuppDppBootstrapGen *p_c = req_payload;
+		rpc_supp_dpp_bootstrap_gen_t* p_a = &app_req->u.dpp_bootstrap_gen;
+
+		p_c->type = p_a->type;
+
+		// chan_list: copy terminating NULL
+		str_len = strlen(p_a->chan_list);
+		RPC_REQ_COPY_BYTES(p_c->chan_list, (uint8_t *)p_a->chan_list, str_len + 1);
+
+		// key is a fixed length (if provided)
+		if (p_a->key) {
+			RPC_REQ_COPY_BYTES(p_c->key, (uint8_t *)p_a->key, DPP_BOOTSTRAP_GEN_KEY_LEN);
+		}
+
+		// info: copy terminating NULL
+		if (p_a->info) {
+			str_len = strlen(p_a->info);
+			RPC_REQ_COPY_BYTES(p_c->info, (uint8_t *)p_a->info, str_len + 1);
+		}
 		break;
 #endif
+	} case RPC_ID__Resp_WifiIsProvisioned: {
+		RPC_FAIL_ON_NULL(resp_wifi_is_provisioned);
+		RPC_ERR_IN_RESP(resp_wifi_is_provisioned);
+		app_resp->u.wifi_prov_state.provisioned = 
+			rpc_msg->resp_wifi_is_provisioned->provisioned;
+		break;
+	} case RPC_ID__Resp_WifiProvControl: {
+		RPC_FAIL_ON_NULL(resp_wifi_prov_control);
+		RPC_ERR_IN_RESP(resp_wifi_prov_control);
+		app_resp->u.wifi_prov_state.state = 
+			rpc_msg->resp_wifi_prov_control->state;
+		
+		if (rpc_msg->resp_wifi_prov_control->has_state_info && 
+		    rpc_msg->resp_wifi_prov_control->state_info.len > 0) {
+			app_resp->u.wifi_prov_state.info_len = 
+				rpc_msg->resp_wifi_prov_control->state_info.len;
+			app_resp->u.wifi_prov_state.info = 
+				(uint8_t *)g_h.funcs->_h_malloc(rpc_msg->resp_wifi_prov_control->state_info.len);
+			if (app_resp->u.wifi_prov_state.info) {
+				g_h.funcs->_h_memcpy(app_resp->u.wifi_prov_state.info, 
+				                     rpc_msg->resp_wifi_prov_control->state_info.data, 
+				                     rpc_msg->resp_wifi_prov_control->state_info.len);
+			}
+		}
+		break;
 	} default: {
 		ESP_LOGE(TAG, "Unsupported rpc Resp[%u]", rpc_msg->msg_id);
 		goto fail_parse_rpc_msg;
 		break;
 	}
 
-	}
-
-	app_resp->resp_event_status = SUCCESS;
-	return SUCCESS;
-
-	/* 5. Free up buffers in failure cases */
-fail_parse_rpc_msg:
+	} /* switch */
 	return SUCCESS;
 }
